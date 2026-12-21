@@ -1,7 +1,7 @@
 {
-    "version": "1.0.4",
+    "version": "1.1.0",
     "download_url": "https://github.com/punisher-303/GHOSTWing/releases/latest",
-    "changelog": "V1.0.4: FULL ADAPTIVE INTELLIGENCE V2.0 - Implemented high-speed velocity mapping and tracking-aware jitter stabilization + TACTICAL PEEK ENGINE.",
-    "footer_text": "Make Your Games Borderless Window Otherwise App not work, Dont Make Any App Full Screen Background Even GHOSTWing",
-    "footer_color": "green"
+    "changelog": "V1.1.0: CLEAN UI - New light professional design with top navigation, clean pages, standard controls, FOV circle, preset export and bug fixes.",
+    "footer_text": "Make Your Games Borderless Window Otherwise App may not work. Do not run any app in Full Screen background, including GHOSTWing.",
+    "footer_color": "gray"
 }

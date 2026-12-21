@@ -4,26 +4,64 @@ All notable changes to the **GHOSTWing** project will be documented in this file
 
 ---
 
+## [1.1.0] - 2026-12-21 (Clean UI Update)
+
+### ✨ Added
+
+- **Clean UI rebuild**: New light professional theme with top navigation, clean pages, standard flat buttons, sliders, switches, checkboxes, combo boxes and cards. No glow, no 3D, no neon.
+- **FOV ring** for the crosshair overlay, with size control.
+- **Preset export** to a JSON file.
+- **Stats overlay upgrade**: Shows vertical pull, horizontal pull, delay and engine state.
+- **Tray menu**: "Toggle Engine" item.
+- **Game Bar plugin upgrade**: All crosshair shapes, outline, horizontal pull and engine state dot.
+- **Auto release workflow**: GitHub Actions builds `GHOSTWing.exe` and makes a release. The tag is the version number. You can also start it by hand.
+
+### Changed
+
+- Removed the account, role, plan and device lock code.
+- New version 1.1.0 in the app, build script and version file.
+- **Server footer text** in the status bar is now centered.
+- **Precise sliders**: Crosshair sliders snap in steps of 1. Calibration sliders snap in steps of 0.01.
+- Removed the **Attachment Engine** toggle and the **Sprint Key** because they did nothing.
+
+### 🛠️ Fixed
+
+- **Recoil timing**: The recoil loop now sends each mouse move directly. The extra delay thread is gone, so each step fires at the correct time.
+- **Engine stop**: A fractional move that is left over does not carry to the next start.
+- **Sliders**: Dragging a slider now lands on exact values. It no longer stops between steps.
+- **Build fix**: The app needed a missing git-ignored `Secrets` class. The entitlement code is gone, so the project builds with no extra files.
+- **Hotkey auto-repeat**: Holding a hotkey no longer fires the action many times.
+- **Preset shortcut**: Loading a preset by hotkey now keeps slider values inside their allowed range and syncs the preset list.
+- **Settings race**: Settings now load before UI events start and save synchronously, so saved values are not overwritten on startup.
+- **Run on Windows Startup** and **Process Priority** now apply immediately when changed.
+- **Calibration switch**: The saved calibration state now restores correctly.
+- **Cursor check**: Menu detection now masks the cursor flag correctly.
+- **Engine restart**: A quick stop and start no longer runs two recoil loops.
+- **Game Bar color map**: Crosshair colors now match the main app order.
+- **Game Bar toast**: Toasts no longer show when the Game Bar overlay mode is off.
+
+---
+
 ## [1.0.4] - 2026-05-02 (Adaptive Intelligence & Tactical Peek Update)
 
 ### 🚀 Added
 
-- **Tactical Peek Engine**: Integrated a high-performance background loop that automates the crouch-fire synchronization rhythm. Features configurable activation modes (Hold/Toggle) and synchronized auto-fire logic.
-- **Adaptive Intelligence V2.0**: Overhauled the recoil engine with a full velocity-mapping system. The engine now calculates weapon physics in real-time, applying counter-force dynamically without the need for manual weapon presets.
-- **Enhanced Intelligence UI**: Reorganized the Intelligence tab into a professional two-column grid. Features are now grouped on the left, with system insights and "How to Use" guides on the right.
-- **Universal Security Architecture**: Implemented a dynamic tab-locking system. All tabs (Settings, Account, Recoil, etc.) are now automatically secured via SQL-driven "Teaser" overlays.
-- **Dynamic VIP Marketplace**: Introduced a fully data-driven VIP Cart. Prices, features, and descriptions are now fetched live from Supabase SQL.
-- **Lifetime Access Support**: Added logic for "Lifetime Access" licenses. If a user's expiry date is set to `NULL` in the database, they gain permanent elite status and the UI displays "LIFETIME ACCESS".
-- **ADS Hide Feature**: New "Hide on ADS" toggle in the crosshair tab. Automatically hides the crosshair while holding the right mouse button.
-- **Unique Device Identification (UUID)**: Implemented a persistent, hardware-locked UUID system for user licensing.
+- **Tactical Peek Engine**: Background loop that automates the crouch-fire rhythm.
+- **Adaptive Intelligence V2.0**: Recoil engine with velocity mapping.
+- **Enhanced Intelligence UI**: Two-column Intelligence tab.
+- **Universal Security Architecture**: Tab-locking overlays (removed in 1.1.0).
+- **Dynamic VIP Marketplace** (removed in 1.1.0).
+- **Lifetime Access Support** (removed in 1.1.0).
+- **ADS Hide Feature**: Hides the crosshair while holding Right Click.
+- **Unique Device Identification (UUID)** (removed in 1.1.0).
 
 ### 🛠️ Fixed
 
-- **Resource Conflict Fix**: Resolved a critical "StaticResource" crash caused by duplicate animation keys and missing style definitions in the XAML.
-- **Navigation Logic**: Resolved an issue where clicking "Upgrade" on a locked tab would incorrectly redirect to the Account page instead of the VIP Cart.
-- **Zero-Warning Build**: Refactored the core entitlement engine to remove all C# nullable reference warnings.
-- **XAML Stability**: Fixed a critical nesting error in the main dashboard that prevented successful compilation.
-- **Accurate Branding**: Standardized sidebar badges and labels across all tabs for a unified premium look.
+- Resource conflict in XAML animation keys.
+- Navigation from "Upgrade" to the VIP cart.
+- Nullable reference warnings in the entitlement engine.
+- XAML nesting error in the main dashboard.
+- Sidebar badge and label branding.
 
 ---
 
@@ -31,25 +69,24 @@ All notable changes to the **GHOSTWing** project will be documented in this file
 
 ### 🚀 Optimized
 
-- **Background Performance**: Overhauled the recoil loop to eliminate lag when minimized.
-- **Thread Priority**: Increased process priority to "High" for consistent mouse movement.
-- **UI Decoupling**: Implemented a settings caching system to optimize performance.
-- **Modern Notification System**: Replaced legacy message boxes with animated "Toast" popups.
+- Background recoil loop lag when minimized.
+- Process priority set to High for consistent mouse movement.
+- Settings caching for better performance.
+- Animated toast notifications instead of message boxes.
 
 ## [1.0.0] - 2026-04-28 (The Stealth Update)
 
 ### 🚀 Added
 
-- **Unified Streamer Mode**: New high-performance stealth toggle for visual and metadata protection.
-- **Content Exclusion**: Application is now invisible to recording software (OBS, Discord) via `SetWindowDisplayAffinity`.
-- **Taskbar Stealth**: Option to remove the application from the Windows Taskbar.
-- **Advanced System Status**: Real-time detection of Windows version and .NET Runtime information.
-- **Improved UI Layout**: Reorganized Control Panel into a logical two-column grid.
+- **Unified Streamer Mode** with content exclusion via `SetWindowDisplayAffinity`.
+- **Taskbar Stealth**.
+- **Advanced System Status**.
+- **Improved UI Layout**.
 
 ### 🛠️ Fixed
 
-- **OS Detection**: Fixed Windows 11 being incorrectly reported as Windows 10.
-- **XAML Stability**: Resolved syntax errors preventing app launch.
+- Windows 11 detection.
+- XAML syntax errors.
 
 ---
 
@@ -57,12 +94,12 @@ All notable changes to the **GHOSTWing** project will be documented in this file
 
 ### 🚀 Added
 
-- **Core Recoil Engine**: Sub-pixel movement logic for precision recoil compensation.
-- **Dynamic Presets**: Ability to save, update, and delete weapon profiles.
-- **Global Hotkey System**: In-game weapon switching and macro toggling.
-- **JSON Import/Export**: Share configurations with community members.
-- **System Tray Support**: Hide the app to the tray while maintaining functionality.
-- **Auto-Update Check**: Built-in update notification system.
+- **Core Recoil Engine** with sub-pixel movement.
+- **Dynamic Presets** with save, update and delete.
+- **Global Hotkey System**.
+- **JSON Import/Export**.
+- **System Tray Support**.
+- **Auto-Update Check**.
 
 ---
 

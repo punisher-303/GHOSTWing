@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Text.Json;
 using System.Diagnostics;
@@ -14,28 +15,30 @@ using System.IO.Pipes;
 using Microsoft.Win32;
 using NotifyIcon = System.Windows.Forms.NotifyIcon;
 using System.Windows.Shapes;
+using System.Windows.Threading;
+using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+using Cursors = System.Windows.Input.Cursors;
+using Path = System.IO.Path;
 
 namespace GHOSTWing
 {
     public partial class MainWindow : Window
     {
-        // Hook structs moved to GlobalInputHook.cs
-
         const uint INPUT_MOUSE = 0;
         private const uint MOUSEEVENTF_MOVE = 0x0001;
-        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
         const int VK_LBUTTON = 0x01;
-        public const string AppVersion = "1.0.4";
+        const int VK_RBUTTON = 0x02;
+        public const string AppVersion = "1.1.0";
         const string UpdateJsonUrl = "https://raw.githubusercontent.com/punisher-303/GHOSTWing/refs/heads/main/version.json";
-        private string downloadUrl = "https://github.com/punisher-303/GHOSTWing/releases"; // Default fallback
+        private string downloadUrl = "https://github.com/punisher-303/GHOSTWing/releases";
 
         private bool recoilActive = false;
+        private int _recoilGeneration = 0;
         private Thread? recoilThread;
         private PresetManager presetManager = new PresetManager();
         private SettingsManager settingsManager = new SettingsManager();
-        private List<RecoilPreset> allPresets = new List<RecoilPreset>();
-        private string listeningFor = ""; // "", "Toggle", "Preset"
+        private string listeningFor = ""; // "", "Toggle", "Preset", calibration keys
 
         private enum ActivationMode
         {
@@ -64,7 +67,7 @@ namespace GHOSTWing
         private Thread? _ipcThread;
         private bool _ipcRunning = false;
         private NamedPipeServerStream? _ipcServer;
-        private object _ipcLock = new object();
+        private readonly object _ipcLock = new object();
         private string _lastIpcMessage = "";
         private bool _ipcDirty = false;
         private string _currentIpcToast = "";
@@ -75,27 +78,16 @@ namespace GHOSTWing
         private bool _adsHideEnabled = false;
         private Thread? _adsWatchThread;
         private bool _adsWatchRunning = false;
-        private const int VK_RBUTTON = 0x02;
-
-        // Jitter State
-
-
-        // Entitlements
-        private EntitlementService entitlementService = new EntitlementService();
-        private UserEntitlements? currentEntitlements;
-
+        private bool _adsIsHidingCrosshair = false;
 
         private bool isCursorVisible = true;
-        // Movement Dispatcher (Unifies Recoil + Vision inputs)
-        private double _pendingMoveX = 0;
-        private double _pendingMoveY = 0;
-        private readonly object _moveLock = new object();
-        private Thread? _movementThread;
-        private bool _movementRunning = false;
+
         private Thread? _stateThread;
         private bool _stateRunning = false;
 
-
+        // Engine runtime state for the status bar
+        private bool _currentlyFiring = false;
+        private DispatcherTimer? _telemetryTimer;
 
         [DllImport("user32.dll")]
         static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -108,6 +100,12 @@ namespace GHOSTWing
 
         [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
         private static extern uint timeBeginPeriod(uint uPeriod);
+
+        [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+        private static extern uint timeEndPeriod(uint uPeriod);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 
         [DllImport("user32.dll")]
         static extern bool GetCursorInfo(out CURSORINFO pci);
@@ -130,71 +128,201 @@ namespace GHOSTWing
 
         const Int32 CURSOR_SHOWING = 0x00000001;
 
-        [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
-        private static extern uint timeEndPeriod(uint uPeriod);
-
         const uint WDA_NONE = 0x00000000;
         const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
-
         public MainWindow()
         {
-            string debugPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GHOSTWing", "startup_debug.txt");
-            try { 
-                string? dir = System.IO.Path.GetDirectoryName(debugPath);
-                if (dir != null)
-                {
-                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                }
-                File.WriteAllText(debugPath, "CONSTRUCTOR BEGUN at " + DateTime.Now.ToString() + "\n"); 
-            } catch { }
+            InitializeComponent();
 
-            try
-            {
-                InitializeComponent();
-                try { File.AppendAllText(debugPath, "InitializeComponent OK\n"); } catch { }
-
-                presetManager.Load();
-                RefreshPresetCombo();
-                try { File.AppendAllText(debugPath, "Constructor Data Loaded\n"); } catch { }
-            }
-            catch (Exception ex)
-            {
-                try { File.AppendAllText(debugPath, "CONSTRUCTOR CRASH: " + ex.ToString() + "\n"); } catch { }
-                System.Windows.MessageBox.Show("Initialize Error: " + ex.Message + "\n\nTry deleting your AppData\\Roaming\\GHOSTWing folder.");
-            }
+            // Load persisted data BEFORE hooking UI events so saved values are not overwritten
+            settingsManager.Load();
+            presetManager.Load();
+            RefreshPresetCombo();
+            ApplyTheme(settingsManager.Settings.Theme);
 
             sliderVertical.Value = 0;
             sliderHorizontal.Value = 0;
 
-            sliderVertical.ValueChanged += (s, e) => {
+            sliderVertical.ValueChanged += (s, e) =>
+            {
                 _cachedVertical = sliderVertical.Value;
-                if (statsOverlayWindow != null) statsOverlayWindow.UpdateStats(_cachedVertical, _cachedDelay);
+                if (statsOverlayWindow != null) statsOverlayWindow.UpdateStats(_cachedVertical, _cachedHorizontal, _cachedDelay, recoilActive);
                 if (!_isInitializing && settingsManager != null) { settingsManager.Settings.LastVertical = _cachedVertical; settingsManager.Save(); }
             };
-            sliderHorizontal.ValueChanged += (s, e) => {
+            sliderHorizontal.ValueChanged += (s, e) =>
+            {
                 _cachedHorizontal = sliderHorizontal.Value;
+                if (statsOverlayWindow != null) statsOverlayWindow.UpdateStats(_cachedVertical, _cachedHorizontal, _cachedDelay, recoilActive);
                 if (!_isInitializing && settingsManager != null) { settingsManager.Settings.LastHorizontal = _cachedHorizontal; settingsManager.Save(); }
             };
-            sliderDelay.ValueChanged += (s, e) => {
+            sliderDelay.ValueChanged += (s, e) =>
+            {
                 _cachedDelay = (int)sliderDelay.Value;
-                if (statsOverlayWindow != null) statsOverlayWindow.UpdateStats(_cachedVertical, _cachedDelay);
+                if (statsOverlayWindow != null) statsOverlayWindow.UpdateStats(_cachedVertical, _cachedHorizontal, _cachedDelay, recoilActive);
                 if (!_isInitializing && settingsManager != null) { settingsManager.Settings.LastDelay = _cachedDelay; settingsManager.Save(); }
             };
-
-
-
-            _movementRunning = true;
-            _movementThread = new Thread(MovementDispatcherLoop) { IsBackground = true, Priority = ThreadPriority.Highest };
-            _movementThread.Start();
 
             _stateRunning = true;
             _stateThread = new Thread(StateWatchLoop) { IsBackground = true };
             _stateThread.Start();
 
-
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
+            SourceInitialized += MainWindow_SourceInitialized;
+            StateChanged += MainWindow_StateChanged;
+        }
+
+        private void MainWindow_SourceInitialized(object? sender, EventArgs e)
+        {
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                int round = 2; // DWMWCP_ROUND (Windows 11 rounded corners)
+                DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+                int dark = 0; // DWMWA_USE_IMMERSIVE_DARK_MODE off (light window)
+                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+            }
+            catch { }
+        }
+
+        private void MainWindow_StateChanged(object? sender, EventArgs e)
+        {
+            bool max = WindowState == WindowState.Maximized;
+            if (MaxIcon != null) MaxIcon.Visibility = max ? Visibility.Collapsed : Visibility.Visible;
+            if (RestoreIcon != null) RestoreIcon.Visibility = max ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void chkDarkMode_Click(object sender, RoutedEventArgs e)
+        {
+            bool dark = chkDarkMode.IsChecked == true;
+            string theme = dark ? "Dark" : "Light";
+            settingsManager.Settings.Theme = theme;
+            settingsManager.Save();
+            ApplyTheme(theme);
+            ShowNotification(dark ? "Dark theme on" : "Light theme on");
+        }
+
+        private void ApplyTheme(string? theme)
+        {
+            bool dark = string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase);
+            var res = this.Resources;
+
+            // Matte grain surfaces
+            res["WindowBgBrush"] = MakeGrainBrush(dark ? "#131315" : "#F2ECDF", 101);
+            res["ContentBgBrush"] = MakeGrainBrush(dark ? "#0F0F11" : "#EFE8DA", 102);
+            res["SurfaceBg"] = MakeGrainBrush(dark ? "#1A1A1C" : "#F9F5EC", 103);
+            res["SurfaceAltBrush"] = MakeGrainBrush(dark ? "#222225" : "#EFE9DC", 104);
+
+            // Text and lines
+            res["TextPrimaryBrush"] = MakeSolid(dark ? "#F0ECE5" : "#26231E");
+            res["TextSecondaryBrush"] = MakeSolid(dark ? "#C8C3BA" : "#514B42");
+            res["TextMutedBrush"] = MakeSolid(dark ? "#918C83" : "#7C756A");
+            res["BorderBrush"] = MakeSolid(dark ? "#2B2B2F" : "#D9D0BF");
+            res["BorderStrongBrush"] = MakeSolid(dark ? "#3B3B40" : "#C4B9A6");
+            res["BorderHoverBrush"] = MakeSolid(dark ? "#55555C" : "#A99C86");
+
+            // Accent adapts to theme
+            res["AccentBrush"] = MakeSolid(dark ? "#5C8DF0" : "#2563EB");
+            res["AccentHiBrush"] = MakeSolid(dark ? "#7EA6F5" : "#1D4ED8");
+            res["AccentSoftBrush"] = MakeSolid(dark ? "#1C2940" : "#E4ECFB");
+            res["OnAccentBrush"] = MakeSolid("#FFFFFF");
+
+            // Status colors
+            res["SuccessBrush"] = MakeSolid(dark ? "#34D399" : "#047857");
+            res["WarningBrush"] = MakeSolid(dark ? "#FBBF24" : "#B45309");
+            res["DangerBrush"] = MakeSolid(dark ? "#F87171" : "#B91C1C");
+            res["DangerBgBrush"] = MakeSolid(dark ? "#B93A34" : "#C43A31");
+
+            // Controls
+            res["HoverBgBrush"] = MakeSolid(dark ? "#26262A" : "#E8E0D1");
+            res["ToggleOffBrush"] = MakeSolid(dark ? "#4A4A50" : "#C9BFAE");
+            res["TrackBgBrush"] = MakeSolid(dark ? "#34343A" : "#DDD4C4");
+            res["ScrollThumbBrush"] = MakeSolid(dark ? "#46464D" : "#C4B9A6");
+            res["ScrollThumbHoverBrush"] = MakeSolid(dark ? "#62626B" : "#A99C86");
+            res["ToggleKnobBrush"] = MakeSolid(dark ? "#F5F2EC" : "#FFFFFF");
+
+            // Overlay preview and modal scrim
+            res["PreviewBgBrush"] = MakeSolid(dark ? "#0B0B0D" : "#14161A");
+            res["PreviewTextBrush"] = MakeSolid(dark ? "#8E8A82" : "#A39E94");
+            res["OverlayBrush"] = MakeSolid(dark ? "#99101012" : "#661A1712");
+
+            // Toast is always inverted for strong contrast in both themes
+            res["ToastBgBrush"] = MakeSolid(dark ? "#F2EFE9" : "#26231E");
+            res["ToastTextBrush"] = MakeSolid(dark ? "#26231E" : "#F5F1E8");
+            res["ToastSuccessBrush"] = MakeSolid(dark ? "#047857" : "#34D399");
+            res["ToastWarningBrush"] = MakeSolid(dark ? "#B45309" : "#FBBF24");
+            res["ToastAccentBrush"] = MakeSolid(dark ? "#1D4ED8" : "#8AB4FF");
+        }
+
+        private static SolidColorBrush MakeSolid(string hex)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static ImageBrush MakeGrainBrush(string hex, int seed)
+        {
+            Color baseColor = (Color)ColorConverter.ConvertFromString(hex);
+            const int size = 160;
+            var rnd = new Random(seed);
+            var pixels = new byte[size * size * 4];
+
+            for (int i = 0; i < size * size; i++)
+            {
+                double noise = (rnd.NextDouble() - 0.5) * 9.0;
+                if (rnd.NextDouble() < 0.035) noise += (rnd.NextDouble() - 0.5) * 20.0;
+                pixels[i * 4] = ClampByte(baseColor.B + noise * 0.96);
+                pixels[i * 4 + 1] = ClampByte(baseColor.G + noise);
+                pixels[i * 4 + 2] = ClampByte(baseColor.R + noise);
+                pixels[i * 4 + 3] = 255;
+            }
+
+            var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+            bitmap.Freeze();
+            var brush = new ImageBrush(bitmap)
+            {
+                TileMode = TileMode.Tile,
+                Viewport = new Rect(0, 0, size, size),
+                ViewportUnits = BrushMappingMode.Absolute,
+                Stretch = Stretch.None
+            };
+            brush.Freeze();
+            return brush;
+        }
+
+        private static byte ClampByte(double value)
+        {
+            if (value < 0) return 0;
+            if (value > 255) return 255;
+            return (byte)value;
+        }
+
+        private void UpdateFooterStatus()
+        {
+            if (txtFooterStatus == null || FooterStatusDot == null) return;
+            if (recoilActive && _currentlyFiring)
+            {
+                txtFooterStatus.Text = "Engine: active";
+                FooterStatusDot.Fill = ThemeBrush("SuccessBrush");
+            }
+            else if (recoilActive)
+            {
+                txtFooterStatus.Text = "Engine: armed";
+                FooterStatusDot.Fill = ThemeBrush("AccentBrush");
+            }
+            else
+            {
+                txtFooterStatus.Text = "Engine: offline";
+                FooterStatusDot.Fill = ThemeBrush("TextMutedBrush");
+            }
+        }
+
+        private System.Windows.Media.Brush ThemeBrush(string key)
+        {
+            return this.Resources[key] as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
         }
 
         private void InitializeTrayIcon()
@@ -202,7 +330,6 @@ namespace GHOSTWing
             _notifyIcon = new NotifyIcon();
             try
             {
-                // Correct relative path for embedded resources
                 var streamInfo = System.Windows.Application.GetResourceStream(new Uri("assets/icon.ico", UriKind.Relative));
                 if (streamInfo != null)
                 {
@@ -215,7 +342,6 @@ namespace GHOSTWing
             }
             catch
             {
-                // If icon fails to load, we continue without a tray icon to prevent startup crash
                 _notifyIcon.Visible = false;
             }
             _notifyIcon.Text = "GHOSTWing";
@@ -224,6 +350,11 @@ namespace GHOSTWing
             var menuStrip = new System.Windows.Forms.ContextMenuStrip();
             var openItem = new System.Windows.Forms.ToolStripMenuItem("Open GHOSTWing");
             openItem.Click += (s, e) => ShowAndRestore();
+            var engineItem = new System.Windows.Forms.ToolStripMenuItem("Toggle Engine");
+            engineItem.Click += (s, e) => Dispatcher.BeginInvoke(() =>
+            {
+                if (recoilActive) StopRecoil(); else StartRecoil();
+            });
             var exitItem = new System.Windows.Forms.ToolStripMenuItem("Exit");
             exitItem.Click += (s, e) =>
             {
@@ -234,8 +365,9 @@ namespace GHOSTWing
                 }
                 Environment.Exit(0);
             };
-            
+
             menuStrip.Items.Add(openItem);
+            menuStrip.Items.Add(engineItem);
             menuStrip.Items.Add(exitItem);
             _notifyIcon.ContextMenuStrip = menuStrip;
         }
@@ -249,45 +381,42 @@ namespace GHOSTWing
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            string debugPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GHOSTWing", "startup_debug.txt");
+            string debugPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GHOSTWing", "startup_debug.txt");
             try { File.WriteAllText(debugPath, "STARTUP BEGUN at " + DateTime.Now.ToString() + "\n"); } catch { }
 
             try
             {
                 InitializeTrayIcon();
                 try { File.AppendAllText(debugPath, "Tray OK\n"); } catch { }
-                
-                // 1. Load Data
-                settingsManager.Load();
-                presetManager.Load();
-                try { File.AppendAllText(debugPath, "Data Loaded\n"); } catch { }
+
+                var s = settingsManager.Settings;
 
                 // Initial UI Setup
                 txtAppVersion.Text = AppVersion;
                 txtBadgeVersion.Text = "v" + AppVersion;
-                txtUUID.Text = HardwareIdManager.GetDeviceId();
+                txtSettingsVersion.Text = AppVersion;
                 txtOSVersion.Text = GetFriendlyOSName();
                 txtRuntimeVersion.Text = RuntimeInformation.FrameworkDescription;
-                txtToggleShortcut.Text = string.IsNullOrEmpty(settingsManager.Settings.ToggleShortcut) ? "None" : settingsManager.Settings.ToggleShortcut;
-                
+                txtToggleShortcut.Text = string.IsNullOrEmpty(s.ToggleShortcut) ? "None" : s.ToggleShortcut;
+
                 // Sync Toggle Buttons in Settings
-                var s = settingsManager.Settings;
                 if (chkRunOnStartup != null) chkRunOnStartup.IsChecked = s.RunOnStartup;
                 if (chkMinimizeToTray != null) chkMinimizeToTray.IsChecked = s.MinimizeToTray;
                 if (chkStartMinimized != null) chkStartMinimized.IsChecked = s.StartMinimized;
                 if (chkPauseRecoil != null) chkPauseRecoil.IsChecked = s.PauseRecoilWhenCursorVisible;
                 if (comboPriority != null) comboPriority.Text = s.PriorityClass;
+                if (chkDarkMode != null) chkDarkMode.IsChecked = string.Equals(s.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
 
                 if (settingsManager.Settings.UseGameBarOverlay) rbOverlayGameBar.IsChecked = true;
                 else rbOverlayDesktop.IsChecked = true;
 
-
                 sliderOpacity.Value = settingsManager.Settings.AppOpacity;
                 this.Opacity = settingsManager.Settings.AppOpacity;
                 try { File.AppendAllText(debugPath, "UI Setup OK\n"); } catch { }
-                
+
                 btnStreamerMode.IsChecked = settingsManager.Settings.IsStreamerMode;
                 UpdateStreamerMode(settingsManager.Settings.IsStreamerMode);
+                this.ShowInTaskbar = !settingsManager.Settings.IsStreamerMode;
 
                 if (s.ActivationMode == "LeftOnly")
                 {
@@ -300,70 +429,71 @@ namespace GHOSTWing
                     currentActivationMode = ActivationMode.RightAndLeft;
                 }
 
-
-
-                // 4. Restore Last Selected Preset
+                // Restore Last Selected Preset
                 RefreshPresetHotkeys();
                 if (!string.IsNullOrEmpty(s.LastSelectedPreset))
                 {
+                    bool found = false;
                     foreach (var item in comboPresets.Items)
                     {
                         if (item.ToString() == s.LastSelectedPreset)
                         {
                             comboPresets.SelectedItem = item;
+                            found = true;
                             break;
                         }
                     }
+                    if (!found && comboPresets.Items.Count > 0) comboPresets.SelectedIndex = 0;
                 }
                 else if (comboPresets.Items.Count > 0)
                 {
-                    // If no last selected, auto-load the first one instead of empty
                     comboPresets.SelectedIndex = 0;
                 }
-                
-                // 4.5 Restore exact slider cached values (overrides preset if you manually tweaked them last session)
+
+                // Restore exact slider cached values (manual tweaks win over preset)
                 if (s.LastDelay > 0)
                 {
                     sliderVertical.Value = s.LastVertical;
                     sliderHorizontal.Value = s.LastHorizontal;
                     sliderDelay.Value = s.LastDelay;
                 }
-
                 try { File.AppendAllText(debugPath, "Presets OK\n"); } catch { }
 
-                // 5. Restore Performance & Tray Settings
+                // Restore Performance & Tray Settings
                 UpdateProcessPriority();
+                UpdateStartupRegistration();
                 if (s.StartMinimized)
                 {
-                    this.WindowState = WindowState.Minimized;
                     if (s.MinimizeToTray) this.Hide();
+                    else this.WindowState = WindowState.Minimized;
                 }
 
-                // 6. Restore Crosshair & Intelligent Features
+                // Restore Crosshair and Overlays
                 RestoreCrosshairSettings();
                 RestoreStatsOverlaySettings();
                 try { File.AppendAllText(debugPath, "Crosshair OK\n"); } catch { }
 
-                Dispatcher.BeginInvoke(new Action(() => _isInitializing = false), System.Windows.Threading.DispatcherPriority.ContextIdle);
+                // Status bar timer
+                _telemetryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                _telemetryTimer.Tick += (ts, te) => UpdateFooterStatus();
+                _telemetryTimer.Start();
+                UpdateFooterStatus();
 
-                // 7. Final Startups
+                // Final startup
                 GlobalInputHook.OnShortcutPressed += GlobalInputHook_OnShortcutPressed;
                 GlobalInputHook.Start();
                 try { File.AppendAllText(debugPath, "Hooks OK\n"); } catch { }
 
-                _cachedVertical = (float)sliderVertical.Value;
-                _cachedHorizontal = (float)sliderHorizontal.Value;
+                _cachedVertical = sliderVertical.Value;
+                _cachedHorizontal = sliderHorizontal.Value;
                 _cachedDelay = (int)sliderDelay.Value;
 
                 StartIPCServer();
-                
                 _ = CheckForUpdates();
 
-                // 8. Membership & Entitlements
-                RefreshEntitlementsAsync();
-                
                 if (MainTabControl != null) MainTabControl.SelectedIndex = 0;
-                
+                Dispatcher.BeginInvoke(new Action(() => _isInitializing = false), DispatcherPriority.ContextIdle);
+
                 try { File.AppendAllText(debugPath, "FINISHED\n"); } catch { }
             }
             catch (Exception ex)
@@ -376,19 +506,6 @@ namespace GHOSTWing
         private void RestoreCrosshairSettings()
         {
             var s = settingsManager.Settings;
-            
-            // Restore UI state
-            if (s.CrosshairEnabled)
-            {
-                btnCrosshairEnable.IsChecked = true;
-                if (!s.UseGameBarOverlay)
-                {
-                    crosshairWindow = new CrosshairWindow();
-                    crosshairWindow.Show();
-                }
-                
-                if (s.IsStreamerMode) UpdateStreamerMode(true);
-            }
 
             if (comboCrosshairShape != null) comboCrosshairShape.SelectedIndex = s.CrosshairShapeIndex;
             if (comboCrosshairColor != null) comboCrosshairColor.SelectedIndex = s.CrosshairColorIndex;
@@ -399,13 +516,25 @@ namespace GHOSTWing
             if (chkCrosshairDot != null) chkCrosshairDot.IsChecked = s.CrosshairDot;
             if (chkCrosshairOutline != null) chkCrosshairOutline.IsChecked = s.CrosshairOutline;
             if (chkHideOnADS != null) chkHideOnADS.IsChecked = s.HideOnADS;
-            
+            if (chkFovCircle != null) chkFovCircle.IsChecked = s.FovCircleEnabled;
+            if (sliderFovSize != null) sliderFovSize.Value = s.FovCircleSize;
+
             _adsHideEnabled = s.HideOnADS;
+
+            if (s.CrosshairEnabled)
+            {
+                btnCrosshairEnable.IsChecked = true;
+                if (!s.UseGameBarOverlay)
+                {
+                    EnsureCrosshairWindow();
+                    crosshairWindow?.Show();
+                }
+            }
 
             UpdateCrosshairOverlay();
             RestoreCalibrationSettings();
-            
-            if (s.CrosshairEnabled && s.HideOnADS) StartAdsWatch();
+
+            if (s.CrosshairEnabled && s.HideOnADS && !s.UseGameBarOverlay) StartAdsWatch();
         }
 
         private void RestoreCalibrationSettings()
@@ -414,13 +543,10 @@ namespace GHOSTWing
             if (sliderCrouchMult != null) sliderCrouchMult.Value = s.CrouchMultiplier;
             if (sliderCalibStep != null) sliderCalibStep.Value = s.CalibStepSize;
             if (sliderGlobalMult != null) sliderGlobalMult.Value = s.GlobalRecoilMultiplier;
-            if (chkAttachActive != null) chkAttachActive.IsChecked = s.IsAttachmentActive;
             if (chkCalibNotifications != null) chkCalibNotifications.IsChecked = s.ShowCalibNotifications;
-            if (chkCalibEnabled != null) chkCalibEnabled.IsChecked = true; // Default to enabled per user request
+            if (chkCalibEnabled != null) chkCalibEnabled.IsChecked = s.CalibEnabled;
 
             UpdateHotkeyButtonText(btnCalibCrouchKey, s.StanceCrouchKey);
-            UpdateHotkeyButtonText(btnCalibSprintKey, s.StanceSprintKey);
-            UpdateHotkeyButtonText(btnCalibAttachKey, s.AttachmentToggleKey);
             UpdateHotkeyButtonText(btnCalibUpKey, s.CalibUpKey);
             UpdateHotkeyButtonText(btnCalibDownKey, s.CalibDownKey);
         }
@@ -445,6 +571,8 @@ namespace GHOSTWing
             s.CrosshairDot = chkCrosshairDot.IsChecked == true;
             s.CrosshairOutline = chkCrosshairOutline.IsChecked == true;
             s.HideOnADS = chkHideOnADS.IsChecked == true;
+            s.FovCircleEnabled = chkFovCircle.IsChecked == true;
+            s.FovCircleSize = sliderFovSize.Value;
 
             settingsManager.Save();
         }
@@ -475,14 +603,14 @@ namespace GHOSTWing
                     OpenDownloadLink();
                     return;
                 }
-                
+
                 if (btnUpdateStatusTitle.Text.Contains("LATEST"))
                 {
                     ShowNotification("You are using the latest version!", "Success");
                     return;
                 }
 
-                await CheckForUpdates(false); // Manual check
+                await CheckForUpdates(false);
             }
             catch { }
         }
@@ -491,23 +619,21 @@ namespace GHOSTWing
         {
             try
             {
-                // Animation Start
-                btnUpdateStatusTitle.Text = "Checking...";
-                btnUpdateStatusTitle.Foreground = new SolidColorBrush(System.Windows.Media.Colors.Gray);
-                
-                await Task.Delay(1000); // Small delay for the "Animation" feel
+                btnUpdateStatusTitle.Text = "CHECKING...";
+                btnUpdateStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80));
+
+                await Task.Delay(600);
 
                 using (var client = new System.Net.Http.HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "GHOSTWing-App");
                     string json = await client.GetStringAsync(UpdateJsonUrl);
-                    
+
                     using (JsonDocument doc = JsonDocument.Parse(json))
                     {
                         string latestVersion = doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() ?? AppVersion : AppVersion;
                         downloadUrl = doc.RootElement.TryGetProperty("download_url", out var d) ? d.GetString() ?? downloadUrl : downloadUrl;
-                        
-                        // ... (Footer text and color logic remains the same)
+
                         string footerText = doc.RootElement.TryGetProperty("footer_text", out var f) ? f.GetString() ?? "" : "";
                         string footerColor = doc.RootElement.TryGetProperty("footer_color", out var fc) ? fc.GetString() ?? "" : "";
 
@@ -515,28 +641,31 @@ namespace GHOSTWing
                         {
                             txtMarquee.Text = footerText;
                         }
-                        
+
                         if (!string.IsNullOrEmpty(footerColor))
                         {
-                            try {
+                            try
+                            {
                                 string colorHex = footerColor.ToLower();
-                                if (colorHex == "red") colorHex = "#D32F2F";
-                                else if (colorHex == "green") colorHex = "#1DB954";
-                                
+                                if (colorHex == "red") colorHex = "#DC2626";
+                                else if (colorHex == "green") colorHex = "#059669";
+                                else if (colorHex == "cyan") colorHex = "#2563EB";
+
                                 txtMarquee.Foreground = (System.Windows.Media.Brush?)new BrushConverter().ConvertFrom(colorHex) ?? txtMarquee.Foreground;
-                            } catch { }
+                            }
+                            catch { }
                         }
 
                         if (IsNewerVersion(latestVersion, AppVersion))
                         {
                             btnUpdateStatusTitle.Text = "📥 UPDATE NOW";
-                            btnUpdateStatusTitle.Foreground = (System.Windows.Media.Brush?)new BrushConverter().ConvertFrom("#D32F2F") ?? System.Windows.Media.Brushes.Red;
+                            btnUpdateStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
                             txtUpdateStatus.Text = "New version available for download";
-                            txtUpdateStatus.Foreground = (System.Windows.Media.Brush?)new BrushConverter().ConvertFrom("#1DB954") ?? System.Windows.Media.Brushes.Green;
+                            txtUpdateStatus.Foreground = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
                             txtBadgeVersion.Text = "v" + latestVersion + " ↓";
-                            txtBadgeVersion.Foreground = (System.Windows.Media.Brush?)new BrushConverter().ConvertFrom("#1DB954") ?? System.Windows.Media.Brushes.Green;
-                            txtBadgeArrow.Visibility = Visibility.Collapsed; // We added it to the text directly
-                            
+                            txtBadgeVersion.Foreground = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+                            txtBadgeArrow.Visibility = Visibility.Collapsed;
+
                             if (isStartup)
                             {
                                 txtCurrentVersionModal.Text = "v" + AppVersion;
@@ -548,17 +677,17 @@ namespace GHOSTWing
                         else
                         {
                             btnUpdateStatusTitle.Text = "LATEST";
-                            btnUpdateStatusTitle.Foreground = (System.Windows.Media.Brush?)new BrushConverter().ConvertFrom("#1DB954") ?? System.Windows.Media.Brushes.Green;
-                            btnUpdateStatusTitle.Cursor = System.Windows.Input.Cursors.Arrow;
-                            txtUpdateStatus.Text = "Using Latest version";
+                            btnUpdateStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(0x05, 0x96, 0x69));
+                            btnUpdateStatusTitle.Cursor = Cursors.Arrow;
+                            txtUpdateStatus.Text = "Using latest version";
                         }
                     }
                 }
             }
-            catch 
-            { 
-                btnUpdateStatusTitle.Text = "Check Update";
-                btnUpdateStatusTitle.Foreground = new SolidColorBrush(System.Windows.Media.Colors.Gray);
+            catch
+            {
+                btnUpdateStatusTitle.Text = "CHECK UPDATE";
+                btnUpdateStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
                 txtUpdateStatus.Text = "Check failed";
             }
         }
@@ -572,11 +701,6 @@ namespace GHOSTWing
                 return vLatest > vCurrent;
             }
             catch { return false; }
-        }
-
-        private void Title_Click(object sender, MouseButtonEventArgs e)
-        {
-            OpenDownloadLink();
         }
 
         private void OpenDownloadLink()
@@ -593,7 +717,7 @@ namespace GHOSTWing
             try
             {
                 string path = presetManager.GetFolderPath();
-                if (!System.IO.Directory.Exists(path)) System.IO.Directory.CreateDirectory(path);
+                if (!Directory.Exists(path)) Directory.CreateDirectory(path);
                 Process.Start("explorer.exe", path);
             }
             catch (Exception ex)
@@ -608,18 +732,17 @@ namespace GHOSTWing
             {
                 Microsoft.Win32.OpenFileDialog openFileDialog = new Microsoft.Win32.OpenFileDialog();
                 openFileDialog.Filter = "JSON Files (*.json)|*.json|All Files (*.*)|*.*";
-                
+
                 if (openFileDialog.ShowDialog() == true)
                 {
-                    string json = System.IO.File.ReadAllText(openFileDialog.FileName);
-                    
-                    // Try to deserialize as a list or a single preset
+                    string json = File.ReadAllText(openFileDialog.FileName);
+
                     List<RecoilPreset>? imported = null;
-                    try 
+                    try
                     {
                         imported = JsonSerializer.Deserialize<List<RecoilPreset>>(json);
                     }
-                    catch 
+                    catch
                     {
                         var single = JsonSerializer.Deserialize<RecoilPreset>(json);
                         if (single != null) imported = new List<RecoilPreset> { single };
@@ -634,8 +757,8 @@ namespace GHOSTWing
                             presetManager.AddOrUpdatePreset(p);
                             count++;
                         }
-                        
-                        RefreshPresetCombo(); // Fixed method name
+
+                        RefreshPresetCombo();
                         RefreshPresetHotkeys();
                         ShowNotification($"Imported {count} presets successfully!");
                     }
@@ -651,6 +774,33 @@ namespace GHOSTWing
             }
         }
 
+        private void btnExportPreset_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (presetManager.Presets.Count == 0)
+                {
+                    ShowNotification("No presets to export.", "Warning");
+                    return;
+                }
+
+                Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog();
+                dialog.Filter = "JSON Files (*.json)|*.json";
+                dialog.FileName = "GHOSTWing_Presets.json";
+
+                if (dialog.ShowDialog() == true)
+                {
+                    string json = JsonSerializer.Serialize(presetManager.Presets, new JsonSerializerOptions { WriteIndented = true });
+                    File.WriteAllText(dialog.FileName, json);
+                    ShowNotification($"Exported {presetManager.Presets.Count} presets!");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowNotification("Error exporting: " + ex.Message, "Error");
+            }
+        }
+
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             if (settingsManager.Settings.MinimizeToTray)
@@ -660,26 +810,39 @@ namespace GHOSTWing
                 return;
             }
 
-            // --- FULL SHUTDOWN SEQUENCE ---
+            ShutdownRuntime();
+        }
+
+        private void ShutdownRuntime()
+        {
             recoilActive = false;
             _adsWatchRunning = false;
-            
-            GlobalInputHook.Stop();
-            GlobalInputHook.OnShortcutPressed -= GlobalInputHook_OnShortcutPressed;
-            
-            if (crosshairWindow != null)
-            {
-                crosshairWindow.Close();
-                crosshairWindow = null;
-            }
+            _stateRunning = false;
+            _ipcRunning = false;
 
-            if (_notifyIcon != null)
-            {
-                _notifyIcon.Visible = false;
-                _notifyIcon.Dispose();
-            }
+            try { GlobalInputHook.Stop(); GlobalInputHook.OnShortcutPressed -= GlobalInputHook_OnShortcutPressed; } catch { }
+            try { _telemetryTimer?.Stop(); } catch { }
 
-            // Force process termination to clean up background threads
+            try
+            {
+                if (crosshairWindow != null) { crosshairWindow.Close(); crosshairWindow = null; }
+                if (statsOverlayWindow != null) { statsOverlayWindow.Close(); statsOverlayWindow = null; }
+                if (_hud != null) { _hud.Close(); _hud = null; }
+                _ipcServer?.Dispose();
+            }
+            catch { }
+
+            try
+            {
+                if (_notifyIcon != null)
+                {
+                    _notifyIcon.Visible = false;
+                    _notifyIcon.Dispose();
+                    _notifyIcon = null;
+                }
+            }
+            catch { }
+
             Environment.Exit(0);
         }
 
@@ -701,13 +864,11 @@ namespace GHOSTWing
             {
                 if (!string.IsNullOrEmpty(listeningFor))
                 {
-                    // We are setting a shortcut
                     AssignShortcut(shortcut);
                     return;
                 }
 
-                // Check for Stop shortcut
-                // Check for Toggle shortcut
+                // Toggle shortcut
                 if (!string.IsNullOrEmpty(settingsManager.Settings.ToggleShortcut) && shortcut == settingsManager.Settings.ToggleShortcut)
                 {
                     string keyInfo = !string.IsNullOrEmpty(shortcut) ? $" [{shortcut}]" : "";
@@ -716,42 +877,35 @@ namespace GHOSTWing
                     return;
                 }
 
-
-
-
-                // Check for Preset shortcut
+                // Preset shortcut
                 if (hotkeyPresetMap.TryGetValue(shortcut, out string? foundName) && foundName != null)
                 {
                     var preset = presetManager.Presets.Find(p => p.Name == foundName);
                     if (preset != null)
                     {
-                        sliderVertical.Value = preset.Vertical;
-                        sliderHorizontal.Value = preset.Horizontal;
-                        sliderDelay.Value = preset.Delay;
+                        sliderVertical.Value = Math.Max(sliderVertical.Minimum, Math.Min(sliderVertical.Maximum, preset.Vertical));
+                        sliderHorizontal.Value = Math.Max(sliderHorizontal.Minimum, Math.Min(sliderHorizontal.Maximum, preset.Horizontal));
+                        sliderDelay.Value = Math.Max(sliderDelay.Minimum, Math.Min(sliderDelay.Maximum, preset.Delay));
                         txtPresetName.Text = preset.Name;
                         txtShortcutKey.Text = preset.ShortcutKey;
+                        comboPresets.SelectedItem = preset.Name;
                         ShowHUD($"PRESET: {preset.Name}");
                     }
                 }
 
-                // 4. Calibration Nudges (LUA Port)
+                // Calibration nudges
                 var s_cal = settingsManager.Settings;
-                if (!s_cal.CalibEnabled) return; // Ignore calibration keys if disabled
+                if (!s_cal.CalibEnabled) return;
 
-                if (shortcut == s_cal.CalibUpKey)
+                if (!string.IsNullOrEmpty(s_cal.CalibUpKey) && shortcut == s_cal.CalibUpKey)
                 {
                     sliderVertical.Value = Math.Round(Math.Min(sliderVertical.Maximum, sliderVertical.Value + s_cal.CalibStepSize), 2);
                     ShowCalibrationFeedback("Vertical", sliderVertical.Value);
                 }
-                else if (shortcut == s_cal.CalibDownKey)
+                else if (!string.IsNullOrEmpty(s_cal.CalibDownKey) && shortcut == s_cal.CalibDownKey)
                 {
                     sliderVertical.Value = Math.Round(Math.Max(sliderVertical.Minimum, sliderVertical.Value - s_cal.CalibStepSize), 2);
                     ShowCalibrationFeedback("Vertical", sliderVertical.Value);
-                }
-                else if (shortcut == s_cal.AttachmentToggleKey)
-                {
-                    chkAttachActive.IsChecked = !chkAttachActive.IsChecked;
-                    ShowHUD(s_cal.IsAttachmentActive ? "ATTACHMENTS: ON" : "ATTACHMENTS: OFF");
                 }
             });
         }
@@ -773,13 +927,18 @@ namespace GHOSTWing
                     Vertical = (float)sliderVertical.Value,
                     Horizontal = (float)sliderHorizontal.Value,
                     Delay = (int)sliderDelay.Value,
-                    ShortcutKey = txtShortcutKey.Text
+                    ShortcutKey = txtShortcutKey.Text == "LISTENING..." ? "" : txtShortcutKey.Text
                 };
 
                 presetManager.AddOrUpdatePreset(preset);
                 RefreshPresetCombo();
-                RefreshPresetHotkeys(); // re-register after changes
+                comboPresets.SelectedItem = preset.Name;
+                RefreshPresetHotkeys();
                 ShowNotification($"Preset '{preset.Name}' saved!");
+            }
+            else
+            {
+                ShowNotification("Enter a preset name first.", "Warning");
             }
         }
 
@@ -796,7 +955,7 @@ namespace GHOSTWing
                     sliderDelay.Value = preset.Delay;
                     txtPresetName.Text = preset.Name;
                     txtShortcutKey.Text = preset.ShortcutKey ?? "";
-                    
+
                     if (!_isInitializing && settingsManager != null)
                     {
                         settingsManager.Settings.LastSelectedPreset = selectedName ?? "";
@@ -814,12 +973,12 @@ namespace GHOSTWing
                 if (selectedName != null)
                 {
                     presetManager.DeletePreset(selectedName);
+                    RefreshPresetCombo();
+                    txtPresetName.Clear();
+                    txtShortcutKey.Clear();
+                    RefreshPresetHotkeys();
+                    ShowNotification($"Preset '{selectedName}' deleted.", "Warning");
                 }
-                RefreshPresetCombo();
-                txtPresetName.Clear();
-                txtShortcutKey.Clear();
-                RefreshPresetHotkeys();
-                ShowNotification($"Preset '{selectedName}' deleted.", "Warning");
             }
         }
 
@@ -830,37 +989,26 @@ namespace GHOSTWing
                 settingsManager.Settings.ToggleShortcut = shortcut;
                 txtToggleShortcut.Text = shortcut;
             }
-
             else if (listeningFor == "StanceCrouchKey")
             {
                 settingsManager.Settings.StanceCrouchKey = shortcut;
-                btnCalibCrouchKey.Content = shortcut.ToUpper();
-            }
-            else if (listeningFor == "StanceSprintKey")
-            {
-                settingsManager.Settings.StanceSprintKey = shortcut;
-                btnCalibSprintKey.Content = shortcut.ToUpper();
-            }
-            else if (listeningFor == "AttachmentToggleKey")
-            {
-                settingsManager.Settings.AttachmentToggleKey = shortcut;
-                btnCalibAttachKey.Content = shortcut.ToUpper();
+                UpdateHotkeyButtonText(btnCalibCrouchKey, shortcut);
             }
             else if (listeningFor == "CalibUpKey")
             {
                 settingsManager.Settings.CalibUpKey = shortcut;
-                btnCalibUpKey.Content = shortcut.ToUpper();
+                UpdateHotkeyButtonText(btnCalibUpKey, shortcut);
             }
             else if (listeningFor == "CalibDownKey")
             {
                 settingsManager.Settings.CalibDownKey = shortcut;
-                btnCalibDownKey.Content = shortcut.ToUpper();
+                UpdateHotkeyButtonText(btnCalibDownKey, shortcut);
             }
             else
             {
                 txtShortcutKey.Text = shortcut;
             }
-            
+
             listeningFor = "";
             settingsManager.Save();
         }
@@ -917,22 +1065,11 @@ namespace GHOSTWing
             txtShortcutKey.Text = "LISTENING...";
         }
 
-        private void Hotkey_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is System.Windows.Controls.Button btn)
-            {
-                btn.Content = "Listening...";
-                listeningFor = btn.Name;
-            }
-        }
-
         private void btnSetToggleShortcut_Click(object sender, RoutedEventArgs e)
         {
             listeningFor = "Toggle";
             txtToggleShortcut.Text = "PRESS ANY KEY...";
         }
-
-
 
         private void btnRecordKey_Click(object sender, RoutedEventArgs e)
         {
@@ -947,7 +1084,8 @@ namespace GHOSTWing
         {
             settingsManager.Settings.ToggleShortcut = "";
             settingsManager.Save();
-            txtToggleShortcut.Text = "";
+            txtToggleShortcut.Text = "None";
+            ShowNotification("Toggle hotkey cleared.", "Warning");
         }
 
         private void btnRecoilStatus_Click(object sender, RoutedEventArgs e)
@@ -967,28 +1105,32 @@ namespace GHOSTWing
             if (!recoilActive)
             {
                 recoilActive = true;
-                recoilThread = new Thread(AutoRecoilLoop) { IsBackground = true, Priority = ThreadPriority.Highest };
+                int gen = ++_recoilGeneration;
+                _currentlyFiring = false;
+                recoilThread = new Thread(() => AutoRecoilLoop(gen)) { IsBackground = true, Priority = ThreadPriority.Highest };
                 recoilThread.Start();
 
                 btnRecoilStatus.IsChecked = true;
                 txtEngineStatus.Text = "RUNNING";
-                txtEngineStatus.Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#1DB954"));
+                txtEngineStatus.Foreground = ThemeBrush("SuccessBrush");
 
                 ShowHUD("RECOIL ENGINE: ON");
+                UpdateFooterStatus();
             }
         }
 
         private void StopRecoil()
         {
             recoilActive = false;
+            _recoilGeneration++;
+            _currentlyFiring = false;
             btnRecoilStatus.IsChecked = false;
             txtEngineStatus.Text = "STOPPED";
-            txtEngineStatus.Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#D32F2F"));
+            txtEngineStatus.Foreground = ThemeBrush("DangerBrush");
 
             ShowHUD("RECOIL ENGINE: OFF");
+            UpdateFooterStatus();
         }
-
-
 
         private void rbModeRightLeft_Checked(object sender, RoutedEventArgs e)
         {
@@ -998,6 +1140,7 @@ namespace GHOSTWing
                 settingsManager.Settings.ActivationMode = "RightAndLeft";
                 settingsManager.Save();
             }
+            UpdateFooterStatus();
         }
 
         private void rbModeLeftOnly_Checked(object sender, RoutedEventArgs e)
@@ -1008,6 +1151,7 @@ namespace GHOSTWing
                 settingsManager.Settings.ActivationMode = "LeftOnly";
                 settingsManager.Save();
             }
+            UpdateFooterStatus();
         }
 
         private void NavRecoil_Checked(object sender, RoutedEventArgs e)
@@ -1024,33 +1168,14 @@ namespace GHOSTWing
             }
         }
 
-        private void NavIntelligence_Checked(object sender, RoutedEventArgs e)
+        private void NavCalibration_Checked(object sender, RoutedEventArgs e)
         {
             if (MainTabControl != null) MainTabControl.SelectedIndex = 2;
         }
 
-        private void NavAccount_Checked(object sender, RoutedEventArgs e)
-        {
-            if (MainTabControl != null) MainTabControl.SelectedIndex = 5;
-        }
-
-        private void NavCart_Checked(object sender, RoutedEventArgs e)
-        {
-            if (MainTabControl != null)
-            {
-                MainTabControl.SelectedIndex = 6;
-                _ = LoadPlansAsync(); // Fire and forget
-            }
-        }
-
-        private void NavCalibration_Checked(object sender, RoutedEventArgs e)
-        {
-            if (MainTabControl != null) MainTabControl.SelectedIndex = 3;
-        }
-
         private void NavStatsOverlay_Checked(object sender, RoutedEventArgs e)
         {
-            if (MainTabControl != null) MainTabControl.SelectedIndex = 7;
+            if (MainTabControl != null) MainTabControl.SelectedIndex = 3;
         }
 
         private void NavSettings_Checked(object sender, RoutedEventArgs e)
@@ -1058,343 +1183,39 @@ namespace GHOSTWing
             if (MainTabControl != null) MainTabControl.SelectedIndex = 4;
         }
 
-        private async void RefreshEntitlementsAsync()
-        {
-            string uuid = HardwareIdManager.GetDeviceId();
-            currentEntitlements = await entitlementService.FetchEntitlements(uuid);
-            
-            // Update UI on UI Thread
-            Dispatcher.Invoke(() => {
-                UpdateAccountUI();
-                ApplySecurityLocks();
-            });
-        }
-
-        private List<AppPlan> _availablePlans = new List<AppPlan>();
-
-        private async Task LoadPlansAsync()
-        {
-            var plans = await entitlementService.FetchPlans();
-            if (plans == null || plans.Count == 0) return;
-            
-            _availablePlans = plans;
-            Dispatcher.Invoke(() => UpdatePlanCards(plans));
-        }
-
-        private void UpdatePlanCards(List<AppPlan> plans)
-        {
-            int currentPlanId = currentEntitlements?.PlanId ?? 1;
-
-            foreach (var plan in plans)
-            {
-                StackPanel? panel = plan.Id switch { 1 => panelFreeFeatures, 2 => panelGoldFeatures, 3 => panelDiamondFeatures, _ => null };
-                System.Windows.Controls.Button? buyBtn = plan.Id switch { 1 => btnFreeBuy, 2 => btnGoldBuy, 3 => btnDiamondBuy, _ => null };
-                
-                if (panel == null) continue;
-
-                panel.Children.Clear();
-                foreach (var feat in plan.Features)
-                {
-                    var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
-                    var icon = new TextBlock 
-                    { 
-                        Text = feat.Value ? "✓" : "✘", 
-                        Foreground = new SolidColorBrush(feat.Value ? Colors.Green : Colors.Red),
-                        FontWeight = FontWeights.Bold,
-                        Width = 20
-                    };
-                    var text = new TextBlock 
-                    { 
-                        Text = feat.Name, 
-                        Foreground = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(feat.Value ? "#FAFAFA" : "#555555")),
-                        FontSize = 11
-                    };
-                    sp.Children.Add(icon);
-                    sp.Children.Add(text);
-                    panel.Children.Add(sp);
-                }
-
-                // Update Prices and Descriptions
-                if (plan.Id == 1) { txtFreePrice.Text = plan.Price; txtFreeDesc.Text = plan.Description; }
-                if (plan.Id == 2) { txtGoldPrice.Text = plan.Price; txtGoldDesc.Text = plan.Description; }
-                if (plan.Id == 3) { txtDiamondPrice.Text = plan.Price; txtDiamondDesc.Text = plan.Description; }
-
-                // Update Button State based on PlanId (1=FREE, 2=GOLD, 3=DIAMOND)
-                if (buyBtn != null)
-                {
-                    bool isCurrent = plan.Id == currentPlanId;
-                    buyBtn.Content = isCurrent ? "CURRENT PLAN" : "UPGRADE NOW";
-                    buyBtn.IsEnabled = !isCurrent;
-                    buyBtn.Opacity = isCurrent ? 0.5 : 1.0;
-                }
-            }
-        }
-
-        private void btnPlan_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is System.Windows.Controls.Button btn)
-            {
-                int id = btn.Name switch { "btnFreeBuy" => 1, "btnGoldBuy" => 2, "btnDiamondBuy" => 3, _ => 0 };
-                var plan = _availablePlans.FirstOrDefault(p => p.Id == id);
-                if (plan != null && !string.IsNullOrEmpty(plan.CheckoutUrl))
-                {
-                    try { Process.Start(new ProcessStartInfo(plan.CheckoutUrl) { UseShellExecute = true }); } catch { }
-                }
-            }
-        }
-
-        private void UpdateAccountUI()
-        {
-            if (currentEntitlements == null) return;
-
-            txtAccUserName.Text = currentEntitlements.UserName.ToUpper();
-            txtAccUUID.Text = "UUID: " + currentEntitlements.Uuid;
-            
-            // 3-Level Premium Logic
-            string tierName = currentEntitlements.PlanId switch
-            {
-                1 => "FREE USER",
-                2 => "GOLD MEMBER",
-                3 => "DIAMOND MEMBER",
-                _ => "VIP MEMBER"
-            };
-
-            string accent = currentEntitlements.PlanId switch
-            {
-                1 => "#71717A", // Zinc (Free)
-                2 => "#F59E0B", // Amber (Gold)
-                3 => "#10B981", // Green (Diamond)
-                _ => "#10B981"  // Green (VIP)
-            };
-
-            txtAccStatusBadge.Text = tierName;
-            txtAccStatusText.Text = currentEntitlements.PlanId > 1 ? "ACTIVE" : "FREE";
-            txtAccPurchaseDate.Text = currentEntitlements.PurchaseDate.ToString("dd / MM / yyyy");
-
-            if (currentEntitlements.ExpiryDate.HasValue)
-            {
-                txtAccExpiryDate.Text = currentEntitlements.ExpiryDate.Value.ToString("dd / MM / yyyy");
-                var remaining = currentEntitlements.ExpiryDate.Value - DateTime.Now;
-                if (remaining.TotalSeconds > 0)
-                {
-                    int years = remaining.Days / 365;
-                    int months = (remaining.Days % 365) / 30;
-                    int days = (remaining.Days % 365) % 30;
-                    int hours = remaining.Hours;
-                    txtAccDaysLeft.Text = $"{years}Y {months}M {days}D {hours}H";
-                    txtAccDaysLeft.FontSize = 14;
-                }
-                else
-                {
-                    txtAccDaysLeft.Text = "EXPIRED";
-                    txtAccDaysLeft.FontSize = 16;
-                }
-            }
-            else
-            {
-                txtAccExpiryDate.Text = "LIFETIME ACCESS";
-                txtAccDaysLeft.Text = "FOREVER";
-                txtAccDaysLeft.FontSize = 18;
-            }
-
-            var brush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(accent));
-            txtAccStatusBadge.Foreground = brush;
-            txtAccStatusText.Foreground = brush;
-            borderProgressCircle.BorderBrush = brush;
-            txtAccDaysLeft.Foreground = brush;
-        }
-
-        private void ApplySecurityLocks()
-        {
-            if (currentEntitlements == null) return;
-
-            // 1. Universal Tab Security (Loops through all keys in SQL)
-            foreach (var tab in currentEntitlements.Tabs)
-            {
-                if (tab.Key == "VipCart") continue; // Always allow purchase tab
-
-                // Find elements by convention: NavKey, overlayKey, badgeSideKey
-                Border? overlay = this.FindName("overlay" + tab.Key) as Border;
-                Border? badge = this.FindName("badgeSide" + tab.Key) as Border;
-
-                UpdateTabOverlay(tab.Key, overlay, badge);
-            }
-
-            // 2. Feature Locking (Keep these specific as they link to different control types)
-
-            UpdateFeatureLock("EngineStatus", btnRecoilStatus, badgeVipEngine);
-            UpdateFeatureLock("StreamerMode", btnStreamerMode, badgeVipStreamer);
-            UpdateFeatureLock("CrosshairActive", btnCrosshairEnable, badgeVipCrossActive);
-            UpdateFeatureLock("StartWithWindows", chkRunOnStartup, badgeVipStartup);
-            UpdateFeatureLock("MinimizeToTray", chkMinimizeToTray, null);
-            UpdateFeatureLock("StartMinimized", chkStartMinimized, null);
-            UpdateFeatureLock("PrecisionCalibration", null, badgeSidePrecisionCalibration);
-            
-            // 3. Engine Safety (Disable features if not entitled)
-            if (currentEntitlements.Features.TryGetValue("PrecisionCalibration", out bool calibAllowed))
-            {
-                settingsManager.Settings.CalibEnabled = calibAllowed;
-            }
-        }
-
-        private void UpdateTabOverlay(string key, Border? overlay, Border? badge)
-        {
-            if (currentEntitlements != null && currentEntitlements.Tabs.TryGetValue(key, out bool allowed))
-            {
-                bool isMaint = currentEntitlements.Maintenance.ContainsKey(key) && currentEntitlements.Maintenance[key];
-                
-                if (overlay != null) 
-                {
-                    overlay.Visibility = (allowed && !isMaint) ? Visibility.Collapsed : Visibility.Visible;
-                    if (isMaint)
-                    {
-                        overlay.Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E6F59E0B")); // Solid Orange Warning
-                        // ... maintenance logic ...
-                    }
-                    else
-                    {
-                        // Premium Blurred Dark Overlay
-                        overlay.Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#CC09090B"));
-                        
-                        // Dynamic Tier Message based on key
-                        var stack = overlay.Child as StackPanel;
-                        if (stack == null && overlay.Child is Grid g) stack = g.Children.OfType<StackPanel>().FirstOrDefault();
-                        
-                        if (stack != null)
-                        {
-                            var lockBadge = stack.Children.OfType<Border>().FirstOrDefault();
-                            var txts = stack.Children.OfType<TextBlock>().ToList();
-                            if (lockBadge != null && lockBadge.Child is TextBlock bt)
-                            {
-                                bool isDiamond = (key == "NeuralVision" || key == "Intelligence" || key == "PrecisionCalibration");
-                                bt.Text = isDiamond ? "DIAMOND FEATURE" : "GOLD FEATURE";
-                                lockBadge.Background = isDiamond ? 
-                                    new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#06B6D4")) : // Cyan for Diamond
-                                    new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F59E0B")); // Amber for Gold
-                            }
-                        }
-                    }
-                }
-
-                if (badge != null)
-                {
-                    badge.Visibility = (allowed && !isMaint) ? Visibility.Collapsed : Visibility.Visible;
-                    if (!allowed || isMaint)
-                    {
-                        badge.Background = isMaint ? new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F59E0B")) : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
-                        var grid = badge.Parent as Grid;
-                        if (grid != null)
-                        {
-                            var textBlock = grid.Children.OfType<Border>().FirstOrDefault()?.Child as TextBlock;
-                            if (textBlock != null) 
-                            {
-                                textBlock.Text = isMaint ? "MAINT" : "VIP";
-                                textBlock.Foreground = isMaint ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        private void btnGoToCart_Click(object sender, RoutedEventArgs e)
-        {
-            // Switch to VIP CART tab (Index 5)
-            NavVipCart.IsChecked = true;
-            MainTabControl.SelectedIndex = 5;
-        }
-
-        private void UpdateTabLock(string key, System.Windows.Controls.RadioButton nav, Border? badge)
-        {
-            // No longer used for disabling, but kept for legacy or badge logic if needed
-            if (currentEntitlements != null && currentEntitlements.Tabs.TryGetValue(key, out bool allowed))
-            {
-                // nav.IsEnabled = true; // Always allow clicking
-            }
-        }
-
         private void sliderCrouchMult_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (settingsManager != null)
-            {
-                settingsManager.Settings.CrouchMultiplier = e.NewValue;
-                settingsManager.Save();
-            }
+            if (_isInitializing || settingsManager == null) return;
+            settingsManager.Settings.CrouchMultiplier = e.NewValue;
+            settingsManager.Save();
         }
 
         private void sliderCalibStep_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (settingsManager != null)
-            {
-                settingsManager.Settings.CalibStepSize = e.NewValue;
-                settingsManager.Save();
-            }
+            if (_isInitializing || settingsManager == null) return;
+            settingsManager.Settings.CalibStepSize = e.NewValue;
+            settingsManager.Save();
         }
 
         private void sliderGlobalMult_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (settingsManager != null)
-            {
-                settingsManager.Settings.GlobalRecoilMultiplier = e.NewValue;
-                settingsManager.Save();
-            }
-        }
-
-        private void chkAttachActive_Changed(object sender, RoutedEventArgs e)
-        {
-            if (settingsManager != null)
-            {
-                settingsManager.Settings.IsAttachmentActive = (chkAttachActive.IsChecked == true);
-                settingsManager.Save();
-            }
+            if (_isInitializing || settingsManager == null) return;
+            settingsManager.Settings.GlobalRecoilMultiplier = e.NewValue;
+            settingsManager.Save();
         }
 
         private void chkCalibNotifications_Changed(object sender, RoutedEventArgs e)
         {
-            if (settingsManager != null)
-            {
-                settingsManager.Settings.ShowCalibNotifications = (chkCalibNotifications.IsChecked == true);
-                settingsManager.Save();
-            }
+            if (_isInitializing || settingsManager == null) return;
+            settingsManager.Settings.ShowCalibNotifications = (chkCalibNotifications.IsChecked == true);
+            settingsManager.Save();
         }
 
         private void chkCalibEnabled_Changed(object sender, RoutedEventArgs e)
         {
-            if (settingsManager != null && chkCalibEnabled != null)
-            {
-                settingsManager.Settings.CalibEnabled = (chkCalibEnabled.IsChecked == true);
-                settingsManager.Save();
-            }
-        }
-
-
-
-        private void UpdateFeatureLock(string key, System.Windows.Controls.Primitives.ToggleButton? toggle, Border? badge)
-        {
-            if (currentEntitlements != null && currentEntitlements.Features.TryGetValue(key, out bool allowed))
-            {
-                bool isMaint = currentEntitlements.Maintenance.ContainsKey(key) && currentEntitlements.Maintenance[key];
-                
-                // Disable if not allowed OR under maintenance
-                if (toggle != null) toggle.IsEnabled = allowed && !isMaint;
-                
-                if (badge != null)
-                {
-                    badge.Visibility = (allowed && !isMaint) ? Visibility.Collapsed : Visibility.Visible;
-                    if (!allowed || isMaint)
-                    {
-                        badge.Background = isMaint ? new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F59E0B")) : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
-                        var textBlock = badge.Child as TextBlock;
-                        if (textBlock != null)
-                        {
-                            textBlock.Text = isMaint ? "UNDER MAINTENANCE" : "VIP ONLY";
-                            textBlock.Foreground = isMaint ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
-                        }
-                    }
-                }
-                
-                if ((!allowed || isMaint) && toggle != null) toggle.IsChecked = false;
-            }
+            if (_isInitializing || settingsManager == null || chkCalibEnabled == null) return;
+            settingsManager.Settings.CalibEnabled = (chkCalibEnabled.IsChecked == true);
+            settingsManager.Save();
         }
 
         private void EnsureCrosshairWindow()
@@ -1408,12 +1229,12 @@ namespace GHOSTWing
 
         private void btnCrosshairEnable_Click(object sender, RoutedEventArgs e)
         {
-            SaveCrosshairSettings(); // Save FIRST so UpdateOverlays reads the correct state
+            SaveCrosshairSettings();
             UpdateOverlays();
-            
+
             if (btnCrosshairEnable.IsChecked == true)
             {
-                if (_adsHideEnabled) StartAdsWatch();
+                if (_adsHideEnabled && !settingsManager.Settings.UseGameBarOverlay) StartAdsWatch();
             }
             else
             {
@@ -1426,20 +1247,20 @@ namespace GHOSTWing
             var s = settingsManager.Settings;
             bool crosshairEnabled = btnCrosshairEnable.IsChecked == true;
             BroadcastOverlayData();
-            
+
             if (crosshairEnabled && !s.UseGameBarOverlay)
             {
                 EnsureCrosshairWindow();
                 crosshairWindow?.Show();
                 UpdateCrosshairOverlay();
+                if (_adsHideEnabled) StartAdsWatch();
             }
             else
             {
-                // Both disabled, hide/close window
+                StopAdsWatch();
                 if (crosshairWindow != null)
                 {
                     crosshairWindow.Hide();
-                    // We keep it hidden instead of closing to avoid flickering when toggling
                 }
             }
         }
@@ -1448,13 +1269,17 @@ namespace GHOSTWing
         {
             _adsHideEnabled = chkHideOnADS.IsChecked == true;
             SaveCrosshairSettings();
-            if (_adsHideEnabled && btnCrosshairEnable.IsChecked == true)
+            if (_adsHideEnabled && btnCrosshairEnable.IsChecked == true && !settingsManager.Settings.UseGameBarOverlay)
                 StartAdsWatch();
             else
                 StopAdsWatch();
         }
 
-        private bool _adsIsHidingCrosshair = false;
+        private void chkFovCircle_Click(object sender, RoutedEventArgs e)
+        {
+            SaveCrosshairSettings();
+            UpdateCrosshairOverlay();
+        }
 
         private void StartAdsWatch()
         {
@@ -1470,7 +1295,8 @@ namespace GHOSTWing
                     {
                         wasHidden = true;
                         _adsIsHidingCrosshair = true;
-                        Dispatcher.Invoke(() => {
+                        Dispatcher.Invoke(() =>
+                        {
                             crosshairWindow?.Hide();
                             if (settingsManager != null && settingsManager.Settings.UseGameBarOverlay) BroadcastOverlayData();
                         });
@@ -1488,7 +1314,7 @@ namespace GHOSTWing
                             }
                         });
                     }
-                    Thread.Sleep(8); // ~120Hz polling
+                    Thread.Sleep(8);
                 }
             }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             _adsWatchThread.Start();
@@ -1497,6 +1323,7 @@ namespace GHOSTWing
         private void StopAdsWatch()
         {
             _adsWatchRunning = false;
+            _adsIsHidingCrosshair = false;
         }
 
         private void CrosshairSetting_Changed(object sender, SelectionChangedEventArgs e)
@@ -1514,17 +1341,16 @@ namespace GHOSTWing
         private void UpdateCrosshairOverlay()
         {
             UpdateCrosshairPreview();
-            
-            // If window is null or hidden, and we need it, UpdateOverlays will handle it
+
             if (crosshairWindow == null || comboCrosshairShape == null ||
-                sliderCrosshairSize == null || sliderCrosshairThickness == null || 
+                sliderCrosshairSize == null || sliderCrosshairThickness == null ||
                 sliderCrosshairGap == null || sliderCrosshairOpacity == null) return;
 
             if (btnCrosshairEnable.IsChecked == true)
             {
                 string shape = (comboCrosshairShape.SelectedItem as ComboBoxItem)?.Content.ToString() ?? "Cross";
-                System.Windows.Media.Color color = GetSelectedCrosshairColor();
-                
+                Color color = GetSelectedCrosshairColor();
+
                 crosshairWindow.UpdateCrosshair(
                     shape,
                     color,
@@ -1535,36 +1361,35 @@ namespace GHOSTWing
                     chkCrosshairDot.IsChecked == true,
                     chkCrosshairOutline.IsChecked == true
                 );
+                crosshairWindow.UpdateFovCircle(chkFovCircle.IsChecked == true, sliderFovSize.Value);
             }
-            
-
         }
 
-        private System.Windows.Media.Color GetSelectedCrosshairColor()
+        private Color GetSelectedCrosshairColor()
         {
-            if (comboCrosshairColor == null) return Colors.Green;
+            if (comboCrosshairColor == null) return Colors.Lime;
             string colorName = (comboCrosshairColor.SelectedItem as ComboBoxItem)?.Content.ToString() ?? "Green";
             switch (colorName)
             {
-                case "Red": return Colors.Red;
-                case "Cyan": return Colors.Cyan;
+                case "Red": return Color.FromRgb(0xF8, 0x71, 0x71);
+                case "Cyan": return Color.FromRgb(0x22, 0xD3, 0xEE);
                 case "White": return Colors.White;
-                case "Yellow": return Colors.Yellow;
-                default: return Colors.Green;
+                case "Yellow": return Color.FromRgb(0xFA, 0xCC, 0x15);
+                default: return Color.FromRgb(0x4A, 0xDE, 0x80);
             }
         }
 
         private void UpdateCrosshairPreview()
         {
             if (CrosshairPreview == null || comboCrosshairShape == null || comboCrosshairColor == null ||
-                sliderCrosshairSize == null || sliderCrosshairThickness == null || 
+                sliderCrosshairSize == null || sliderCrosshairThickness == null ||
                 sliderCrosshairGap == null || sliderCrosshairOpacity == null ||
                 chkCrosshairDot == null || chkCrosshairOutline == null) return;
-            
+
             CrosshairPreview.Children.Clear();
             string shape = (comboCrosshairShape.SelectedItem as ComboBoxItem)?.Content.ToString() ?? "Cross";
-            System.Windows.Media.Color color = GetSelectedCrosshairColor();
-            
+            Color color = GetSelectedCrosshairColor();
+
             DrawCrosshairOnCanvas(
                 CrosshairPreview,
                 shape,
@@ -1593,13 +1418,21 @@ namespace GHOSTWing
                 s.UseGameBarOverlay = rbOverlayGameBar.IsChecked == true;
             }
 
+            if (comboPriority != null && comboPriority.SelectedItem is ComboBoxItem prioItem && prioItem.Content != null)
+            {
+                s.PriorityClass = prioItem.Content.ToString() ?? "High";
+                UpdateProcessPriority();
+            }
+
             if (chkStatsOverlayEnabled != null)
             {
                 s.StatsOverlayEnabled = chkStatsOverlayEnabled.IsChecked == true;
-                s.StatsOverlayColorIndex = comboStatsOverlayColor.SelectedIndex;
+                if (comboStatsOverlayColor != null && comboStatsOverlayColor.SelectedIndex >= 0)
+                    s.StatsOverlayColorIndex = comboStatsOverlayColor.SelectedIndex;
                 UpdateStatsOverlayWindow();
             }
-            
+
+            UpdateStartupRegistration();
             UpdateOverlays();
             BroadcastOverlayData();
 
@@ -1621,7 +1454,7 @@ namespace GHOSTWing
         {
             var s = settingsManager.Settings;
             chkStatsOverlayEnabled.IsChecked = s.StatsOverlayEnabled;
-            comboStatsOverlayColor.SelectedIndex = s.StatsOverlayColorIndex;
+            comboStatsOverlayColor.SelectedIndex = Math.Max(0, Math.Min(s.StatsOverlayColorIndex, comboStatsOverlayColor.Items.Count - 1));
             sliderStatsOverlaySize.Value = s.StatsOverlaySize;
             sliderStatsOverlayX.Value = s.StatsOverlayX;
             sliderStatsOverlayY.Value = s.StatsOverlayY;
@@ -1632,7 +1465,7 @@ namespace GHOSTWing
         {
             var s = settingsManager.Settings;
             BroadcastOverlayData();
-            
+
             if (s.StatsOverlayEnabled && !s.UseGameBarOverlay)
             {
                 if (statsOverlayWindow == null)
@@ -1640,11 +1473,11 @@ namespace GHOSTWing
                     statsOverlayWindow = new StatsOverlayWindow();
                 }
 
-                System.Windows.Media.Color[] colors = { System.Windows.Media.Colors.White, System.Windows.Media.Colors.Red, System.Windows.Media.Colors.Lime, System.Windows.Media.Colors.DodgerBlue, System.Windows.Media.Colors.Yellow, System.Windows.Media.Colors.Cyan, System.Windows.Media.Colors.Magenta };
-                System.Windows.Media.Color color = colors[Math.Max(0, Math.Min(s.StatsOverlayColorIndex, colors.Length - 1))];
+                Color[] colors = { Colors.White, Color.FromRgb(0xFF, 0x3B, 0x5C), Color.FromRgb(0xB6, 0xFF, 0x3B), Colors.DodgerBlue, Colors.Yellow, Color.FromRgb(0x00, 0xE5, 0xFF), Colors.Magenta };
+                Color color = colors[Math.Max(0, Math.Min(s.StatsOverlayColorIndex, colors.Length - 1))];
 
                 statsOverlayWindow.UpdateSettings(color, s.StatsOverlaySize, s.StatsOverlayX, s.StatsOverlayY);
-                statsOverlayWindow.UpdateStats(sliderVertical.Value, (int)sliderDelay.Value);
+                statsOverlayWindow.UpdateStats(sliderVertical.Value, sliderHorizontal.Value, (int)sliderDelay.Value, recoilActive);
                 statsOverlayWindow.Show();
                 UpdateStreamerMode(s.IsStreamerMode);
             }
@@ -1659,12 +1492,10 @@ namespace GHOSTWing
             }
         }
 
-        private void DrawCrosshairOnCanvas(Canvas canvas, string shape, System.Windows.Media.Color color, double size, double thickness, double gap, double opacity, bool dot, bool outline)
+        private void DrawCrosshairOnCanvas(Canvas canvas, string shape, Color color, double size, double thickness, double gap, double opacity, bool dot, bool outline)
         {
             canvas.Opacity = opacity / 100.0;
-            
-            // Re-use logic from CrosshairWindow but draw on the provided canvas
-            // We'll use relative positioning around the center of the canvas
+
             double cx = canvas.Width / 2;
             double cy = canvas.Height / 2;
 
@@ -1701,19 +1532,15 @@ namespace GHOSTWing
             }
         }
 
-        private void DrawShapeOnCanvas(Canvas canvas, string shape, System.Windows.Media.Color color, double size, double thickness, double gap, bool isOutline, double cx, double cy)
+        private void DrawShapeOnCanvas(Canvas canvas, string shape, Color color, double size, double thickness, double gap, bool isOutline, double cx, double cy)
         {
             System.Windows.Media.Brush brush = new SolidColorBrush(color);
 
             if (shape.Contains("Cross"))
             {
-                // Top
                 AddLineToCanvas(canvas, cx, cy - gap, cx, cy - gap - size, brush, thickness);
-                // Bottom
                 AddLineToCanvas(canvas, cx, cy + gap, cx, cy + gap + size, brush, thickness);
-                // Left
                 AddLineToCanvas(canvas, cx - gap, cy, cx - gap - size, cy, brush, thickness);
-                // Right
                 AddLineToCanvas(canvas, cx + gap, cy, cx + gap + size, cy, brush, thickness);
             }
 
@@ -1750,7 +1577,7 @@ namespace GHOSTWing
 
         private void AddLineToCanvas(Canvas canvas, double x1, double y1, double x2, double y2, System.Windows.Media.Brush brush, double thickness)
         {
-            System.Windows.Shapes.Line line = new System.Windows.Shapes.Line
+            Line line = new Line
             {
                 X1 = x1,
                 Y1 = y1,
@@ -1775,7 +1602,7 @@ namespace GHOSTWing
             bool isEnabled = btnStreamerMode.IsChecked ?? false;
             settingsManager.Settings.IsStreamerMode = isEnabled;
             settingsManager.Save();
-            
+
             UpdateStreamerMode(isEnabled);
             this.ShowInTaskbar = !isEnabled;
         }
@@ -1785,27 +1612,32 @@ namespace GHOSTWing
             Dispatcher.BeginInvoke(() =>
             {
                 txtNotificationMessage.Text = message;
-                
+
+                NotificationBorder.Background = ThemeBrush("ToastBgBrush");
+                txtNotificationMessage.Foreground = ThemeBrush("ToastTextBrush");
                 if (type == "Success")
                 {
-                    NotificationBorder.Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981")); // Green
+                    NotificationBorder.BorderBrush = ThemeBrush("ToastSuccessBrush");
+                    txtNotificationIcon.Foreground = ThemeBrush("ToastSuccessBrush");
                     txtNotificationIcon.Text = "✓";
                 }
                 else if (type == "Warning")
                 {
-                    NotificationBorder.Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F59E0B")); // Amber
+                    NotificationBorder.BorderBrush = ThemeBrush("ToastWarningBrush");
+                    txtNotificationIcon.Foreground = ThemeBrush("ToastWarningBrush");
                     txtNotificationIcon.Text = "⚠";
                 }
                 else
                 {
-                    NotificationBorder.Background = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#3B82F6")); // Blue
+                    NotificationBorder.BorderBrush = ThemeBrush("ToastAccentBrush");
+                    txtNotificationIcon.Foreground = ThemeBrush("ToastAccentBrush");
                     txtNotificationIcon.Text = "ℹ";
                 }
-                
+
                 _currentIpcToast = message;
                 _currentIpcToastId = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 BroadcastOverlayData();
-                
+
                 var sb = (System.Windows.Media.Animation.Storyboard)this.Resources["ShowNotificationAnim"];
                 sb.Begin();
             });
@@ -1821,15 +1653,19 @@ namespace GHOSTWing
 
         private bool IsHotkeyDown(string keyName)
         {
-            if (string.IsNullOrEmpty(keyName) || keyName == "None") return false;
+            if (string.IsNullOrEmpty(keyName) || keyName == "None" || keyName.Contains("+")) return false;
             try
             {
-                if (keyName == "LControl") return (GetAsyncKeyState(0x11) & 0x8000) != 0;
-                if (keyName == "LShift") return (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                if (keyName == "LControl" || keyName == "Control") return (GetAsyncKeyState(0x11) & 0x8000) != 0;
+                if (keyName == "LShift" || keyName == "Shift") return (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                if (keyName == "LAlt" || keyName == "Alt") return (GetAsyncKeyState(0x12) & 0x8000) != 0;
 
-                Key key = (Key)Enum.Parse(typeof(Key), keyName);
-                int vk = KeyInterop.VirtualKeyFromKey(key);
-                return (GetAsyncKeyState(vk) & 0x8000) != 0;
+                if (Enum.TryParse(typeof(Key), keyName, out var parsed) && parsed is Key key)
+                {
+                    int vk = KeyInterop.VirtualKeyFromKey(key);
+                    return (GetAsyncKeyState(vk) & 0x8000) != 0;
+                }
+                return false;
             }
             catch { return false; }
         }
@@ -1837,19 +1673,20 @@ namespace GHOSTWing
         private string GetFriendlyOSName()
         {
             string desc = RuntimeInformation.OSDescription;
-            // Windows 11 often reports as Windows 10 with a build number >= 22000
             if (desc.Contains("Windows 10") || desc.Contains("Windows 10.0"))
             {
-                // Simple build number check via OSDescription string
-                // Example: "Microsoft Windows 10.0.22631"
-                try {
+                try
+                {
                     string[] parts = desc.Split('.');
-                    if (parts.Length >= 3) {
-                        if (int.TryParse(parts[2], out int build) && build >= 22000) {
+                    if (parts.Length >= 3)
+                    {
+                        if (int.TryParse(parts[2], out int build) && build >= 22000)
+                        {
                             return desc.Replace("Windows 10", "Windows 11").Replace("10.0", "11.0");
                         }
                     }
-                } catch { }
+                }
+                catch { }
             }
             return desc;
         }
@@ -1869,165 +1706,120 @@ namespace GHOSTWing
             if (settingsManager != null && settingsManager.Settings.UseGameBarOverlay)
             {
                 _currentIpcToast = message;
-                _currentIpcToastId = DateTime.Now.Ticks;
+                _currentIpcToastId = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 BroadcastOverlayData();
                 return;
             }
 
-            if (_hud == null) 
+            if (_hud == null)
             {
                 _hud = new HUDWindow();
-                if (settingsManager != null)
-                {
-                    UpdateStreamerMode(settingsManager.Settings.IsStreamerMode);
-                }
             }
 
             _hud.ShowMessage(message);
+            if (settingsManager != null) UpdateStreamerMode(settingsManager.Settings.IsStreamerMode);
         }
 
-        private void AutoRecoilLoop()
-        {
-            // Set 1ms timer resolution for high-precision sleep
-            timeBeginPeriod(1);
-            
-            try
-            {
-                Stopwatch sw = new Stopwatch();
-
-                while (recoilActive)
-                {
-                    sw.Restart();
-                    int targetDelay = _cachedDelay;
-
-                    // 1. Smart Mouse Detection (Anti-Menu Bug)
-                    // (State is now handled by StateWatchLoop)
-
-                    // Use high-priority hook states instead of polling GetAsyncKeyState
-                    bool leftPressed = GlobalInputHook.IsLeftButtonPressed;
-                    bool rightPressed = GlobalInputHook.IsRightButtonPressed;
-
-                    bool shouldActivate = false;
-                    if (currentActivationMode == ActivationMode.RightAndLeft)
-                        shouldActivate = leftPressed && rightPressed;
-                    else
-                        shouldActivate = leftPressed;
-
-                    // Only activate if buttons are pressed AND mouse cursor is hidden (in-game)
-                    bool pauseRecoil = settingsManager.Settings.PauseRecoilWhenCursorVisible;
-                    if (shouldActivate && (!pauseRecoil || !isCursorVisible))
-                    {
-                        {
-                            // --- MANUAL RECOIL CONFIGURATION ---
-                            var s = settingsManager.Settings;
-                            double vertical = _cachedVertical;
-                            double horizontal = _cachedHorizontal;
-
-                            // Apply Calibration Multipliers
-                            if (s.CalibEnabled)
-                            {
-                                vertical *= s.GlobalRecoilMultiplier;
-                                horizontal *= s.GlobalRecoilMultiplier;
-
-                                if (IsHotkeyDown(s.StanceCrouchKey))
-                                {
-                                    vertical *= s.CrouchMultiplier;
-                                    horizontal *= s.CrouchMultiplier;
-                                }
-                            }
-
-                            // Accumulate fractional movement
-                            accumulatedX += horizontal;
-                            accumulatedY += vertical;
-
-                            int moveX = (int)accumulatedX;
-                            int moveY = (int)accumulatedY;
-
-                            accumulatedX -= moveX;
-                            accumulatedY -= moveY;
-
-                            // Only send input if there is real movement
-                            if (moveX != 0 || moveY != 0)
-                            {
-                                MoveCursorRelative(moveX, moveY);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Reset trackers when not firing
-                        GlobalInputHook.GetAndResetPhysicalDeltas(); // Clear stale user input
-                        
-                        // When not firing, reset so we don't "dump" stored movement later
-                        accumulatedX = 0;
-                        accumulatedY = 0;
-                    }
-
-                    if (targetDelay < 1) targetDelay = 1;
-                    
-                    // Hybrid Sleep/Spin: Best of both worlds
-                    // Sleep for the majority of the time to save CPU, then spin-wait the last 1ms for micro-precision
-                    int sleepTime = targetDelay - 1;
-                    if (sleepTime > 0) Thread.Sleep(sleepTime);
-                    
-                    while (sw.ElapsedMilliseconds < targetDelay)
-                    {
-                        // Final micro-precision spin
-                        Thread.SpinWait(10);
-                    }
-                }
-            }
-            finally
-            {
-                // Restore system timer resolution
-                timeEndPeriod(1);
-            }
-        }
-
-        private void MoveCursorRelative(double dx, double dy)
-        {
-            lock (_moveLock)
-            {
-                _pendingMoveX += dx;
-                _pendingMoveY += dy;
-            }
-        }
-
-        private void MovementDispatcherLoop()
+        private void AutoRecoilLoop(int generation)
         {
             timeBeginPeriod(1);
+
             INPUT[] inputs = new INPUT[1];
             inputs[0].type = INPUT_MOUSE;
             inputs[0].mi.mouseData = 0;
             inputs[0].mi.time = 0;
             inputs[0].mi.dwExtraInfo = IntPtr.Zero;
             inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE;
+            int inputSize = Marshal.SizeOf(typeof(INPUT));
 
-            while (_movementRunning)
+            try
             {
-                int ix = 0, iy = 0;
-                lock (_moveLock)
+                Stopwatch sw = new Stopwatch();
+
+                while (recoilActive && generation == _recoilGeneration)
                 {
-                    if (Math.Abs(_pendingMoveX) >= 1.0 || Math.Abs(_pendingMoveY) >= 1.0)
+                    sw.Restart();
+                    int targetDelay = _cachedDelay;
+                    if (targetDelay < 1) targetDelay = 1;
+
+                    bool leftPressed = GlobalInputHook.IsLeftButtonPressed;
+                    bool rightPressed = GlobalInputHook.IsRightButtonPressed;
+
+                    bool shouldActivate = currentActivationMode == ActivationMode.RightAndLeft
+                        ? leftPressed && rightPressed
+                        : leftPressed;
+
+                    bool pauseRecoil = settingsManager.Settings.PauseRecoilWhenCursorVisible;
+                    bool firing = shouldActivate && (!pauseRecoil || !isCursorVisible);
+
+                    if (firing)
                     {
-                        ix = (int)Math.Truncate(_pendingMoveX);
-                        iy = (int)Math.Truncate(_pendingMoveY);
-                        
-                        _pendingMoveX -= ix;
-                        _pendingMoveY -= iy;
+                        _currentlyFiring = true;
+
+                        var s = settingsManager.Settings;
+                        double vertical = _cachedVertical;
+                        double horizontal = _cachedHorizontal;
+
+                        // Calibration multipliers
+                        if (s.CalibEnabled)
+                        {
+                            vertical *= s.GlobalRecoilMultiplier;
+                            horizontal *= s.GlobalRecoilMultiplier;
+
+                            if (IsHotkeyDown(s.StanceCrouchKey))
+                            {
+                                vertical *= s.CrouchMultiplier;
+                                horizontal *= s.CrouchMultiplier;
+                            }
+                        }
+
+                        // Keep the fractional part between ticks so no movement is lost
+                        accumulatedX += horizontal;
+                        accumulatedY += vertical;
+
+                        int moveX = (int)accumulatedX;
+                        int moveY = (int)accumulatedY;
+
+                        accumulatedX -= moveX;
+                        accumulatedY -= moveY;
+
+                        if (moveX != 0 || moveY != 0)
+                        {
+                            inputs[0].mi.dx = moveX;
+                            inputs[0].mi.dy = moveY;
+                            SendInput(1, inputs, inputSize);
+                        }
+                    }
+                    else
+                    {
+                        _currentlyFiring = false;
+                        accumulatedX = 0;
+                        accumulatedY = 0;
+                    }
+
+                    // Exact wait: sleep while far from the deadline, spin for the last 1 ms
+                    double remaining = targetDelay - sw.Elapsed.TotalMilliseconds;
+                    if (remaining > 2.0)
+                    {
+                        Thread.Sleep((int)(remaining - 1.0));
+                    }
+
+                    while (recoilActive && generation == _recoilGeneration)
+                    {
+                        remaining = targetDelay - sw.Elapsed.TotalMilliseconds;
+                        if (remaining <= 0.0) break;
+                        if (remaining > 1.0) Thread.Yield();
+                        else Thread.SpinWait(10);
                     }
                 }
-
-                if (ix != 0 || iy != 0)
-                {
-                    inputs[0].mi.dx = ix;
-                    inputs[0].mi.dy = iy;
-                    SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
-                }
-
-                Thread.Sleep(1); // 1000Hz dispatch
             }
-            timeEndPeriod(1);
+            finally
+            {
+                _currentlyFiring = false;
+                accumulatedX = 0;
+                accumulatedY = 0;
+                timeEndPeriod(1);
+            }
         }
 
         [StructLayout(LayoutKind.Explicit)]
@@ -2059,12 +1851,9 @@ namespace GHOSTWing
             public IntPtr dwExtraInfo;
         }
 
-
-
-
         private void sliderOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (settingsManager == null) return;
+            if (_isInitializing || settingsManager == null) return;
             this.Opacity = e.NewValue;
             settingsManager.Settings.AppOpacity = e.NewValue;
             settingsManager.Save();
@@ -2089,7 +1878,8 @@ namespace GHOSTWing
                 {
                     if (settingsManager.Settings.RunOnStartup)
                     {
-                        key.SetValue("GHOSTWing", $"\"{Process.GetCurrentProcess().MainModule?.FileName}\"");
+                        string? exe = Process.GetCurrentProcess().MainModule?.FileName;
+                        if (!string.IsNullOrEmpty(exe)) key.SetValue("GHOSTWing", $"\"{exe}\"");
                     }
                     else
                     {
@@ -2131,48 +1921,10 @@ namespace GHOSTWing
                 this.WindowState = WindowState.Maximized;
         }
 
-        private void btnCopyUUID_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                System.Windows.Clipboard.SetText(txtUUID.Text);
-                ShowNotification("Device ID copied to clipboard!", "Success");
-            }
-            catch { }
-        }
-
-        private void CopyUUID_Click(object sender, MouseButtonEventArgs e)
-        {
-            try
-            {
-                System.Windows.Clipboard.SetText(txtUUID.Text);
-                ShowNotification("Device ID copied to clipboard!", "Success");
-            }
-            catch { }
-        }
-
         private void btnClose_Click(object sender, RoutedEventArgs e)
         {
             this.Close();
         }
-
-        private void ShowWeaponHUD()
-        {
-            ShowHUD("AI ENGINE: ADAPTING");
-        }
-
-        private void btnRefreshAccount_Click(object sender, RoutedEventArgs e)
-        {
-            RefreshEntitlementsAsync();
-            ShowNotification("Account status synced!", "Success");
-        }
-
-        private void btnExtendSub_Click(object sender, RoutedEventArgs e)
-        {
-            // Open your discord or website
-            Process.Start(new ProcessStartInfo("https://github.com/punisher-303/GHOSTWing") { UseShellExecute = true });
-        }
-
 
         private void StateWatchLoop()
         {
@@ -2180,47 +1932,16 @@ namespace GHOSTWing
             {
                 try
                 {
-                        CURSORINFO ci = new CURSORINFO();
-                        ci.cbSize = Marshal.SizeOf(ci);
-                        if (GetCursorInfo(out ci))
-                        {
-                            this.isCursorVisible = (ci.flags == 0x00000001); // 0x1 = CURSOR_SHOWING
-                        }
+                    CURSORINFO ci = new CURSORINFO();
+                    ci.cbSize = Marshal.SizeOf(ci);
+                    if (GetCursorInfo(out ci))
+                    {
+                        this.isCursorVisible = (ci.flags & CURSOR_SHOWING) != 0;
+                    }
                 }
                 catch { }
-                Thread.Sleep(100); // 10Hz is enough for menu detection
+                Thread.Sleep(100);
             }
-        }
-
-
-
-        private void SimulateKey(string keyName, bool down)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(keyName)) return;
-                Key key = (Key)Enum.Parse(typeof(Key), keyName);
-                int vk = KeyInterop.VirtualKeyFromKey(key);
-                
-                INPUT input = new INPUT();
-                input.type = 1; // INPUT_KEYBOARD
-                input.ki.wVk = (ushort)vk;
-                input.ki.dwFlags = down ? 0u : 0x0002u; // 0 = Down, 2 = Up
-                SendInput(1, new INPUT[] { input }, Marshal.SizeOf(typeof(INPUT)));
-            }
-            catch { }
-        }
-
-        private void SimulateMouse(int vKey, bool down)
-        {
-            INPUT input = new INPUT();
-            input.type = 0; // INPUT_MOUSE
-            uint flag = 0;
-            if (vKey == VK_LBUTTON) flag = down ? 0x0002u : 0x0004u; // LEFTDOWN, LEFTUP
-            if (vKey == VK_RBUTTON) flag = down ? 0x0008u : 0x0010u; // RIGHTDOWN, RIGHTUP
-            
-            input.mi.dwFlags = flag;
-            SendInput(1, new INPUT[] { input }, Marshal.SizeOf(typeof(INPUT)));
         }
 
         private void UpdateStreamerMode(bool enabled)
@@ -2228,13 +1949,11 @@ namespace GHOSTWing
             try
             {
                 uint affinity = enabled ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
-                
-                // Protect main window
+
                 var mainHelper = new WindowInteropHelper(this);
                 if (mainHelper.Handle != IntPtr.Zero)
                     SetWindowDisplayAffinity(mainHelper.Handle, affinity);
 
-                // Protect crosshair window
                 if (crosshairWindow != null)
                 {
                     var crosshairHelper = new WindowInteropHelper(crosshairWindow);
@@ -2242,7 +1961,6 @@ namespace GHOSTWing
                         SetWindowDisplayAffinity(crosshairHelper.Handle, affinity);
                 }
 
-                // Protect HUD window
                 if (_hud != null)
                 {
                     var hudHelper = new WindowInteropHelper(_hud);
@@ -2250,7 +1968,6 @@ namespace GHOSTWing
                         SetWindowDisplayAffinity(hudHelper.Handle, affinity);
                 }
 
-                // Protect Stats Overlay window
                 if (statsOverlayWindow != null)
                 {
                     var statsHelper = new WindowInteropHelper(statsOverlayWindow);
@@ -2275,7 +1992,7 @@ namespace GHOSTWing
                             var pipeSecurity = new System.IO.Pipes.PipeSecurity();
                             pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null), System.IO.Pipes.PipeAccessRights.ReadWrite, System.Security.AccessControl.AccessControlType.Allow));
                             pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(new System.Security.Principal.SecurityIdentifier("S-1-15-2-1"), System.IO.Pipes.PipeAccessRights.ReadWrite, System.Security.AccessControl.AccessControlType.Allow));
-                            
+
                             _ipcServer = System.IO.Pipes.NamedPipeServerStreamAcl.Create("GHOSTWingOverlayPipe", PipeDirection.Out, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous, 4096, 4096, pipeSecurity);
                         }
 
@@ -2297,7 +2014,7 @@ namespace GHOSTWing
                                     send = true;
                                 }
                             }
-                            
+
                             if (send && !string.IsNullOrEmpty(msg))
                             {
                                 byte[] buffer = System.Text.Encoding.UTF8.GetBytes(msg + "\n");
@@ -2312,11 +2029,15 @@ namespace GHOSTWing
                     }
                     catch (IOException)
                     {
-                        if (_ipcServer != null)
+                        try
                         {
-                            _ipcServer.Dispose();
-                            _ipcServer = null;
+                            if (_ipcServer != null)
+                            {
+                                _ipcServer.Dispose();
+                                _ipcServer = null;
+                            }
                         }
+                        catch { }
                     }
                     catch (Exception)
                     {
@@ -2331,11 +2052,13 @@ namespace GHOSTWing
         {
             if (settingsManager == null) return;
             var s = settingsManager.Settings;
-            
+
             var payload = new Dictionary<string, object>
             {
                 ["VerticalPull"] = _cachedVertical,
+                ["HorizontalPull"] = _cachedHorizontal,
                 ["CycleDelay"] = _cachedDelay,
+                ["EngineActive"] = recoilActive && _currentlyFiring,
                 ["UseGameBarOverlay"] = s.UseGameBarOverlay,
                 ["StatsEnabled"] = s.StatsOverlayEnabled,
                 ["StatsColorIndex"] = s.StatsOverlayColorIndex,

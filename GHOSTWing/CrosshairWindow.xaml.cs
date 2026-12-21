@@ -28,9 +28,6 @@ namespace GHOSTWing
             CrosshairCanvas.Children.Clear();
             CrosshairCanvas.Opacity = opacity / 100.0;
 
-            double cx = CrosshairCanvas.ActualWidth / 2;
-            double cy = CrosshairCanvas.ActualHeight / 2;
-
             if (outline)
             {
                 DrawShape(shape, Colors.Black, size, thickness + 2, gap, true);
@@ -70,13 +67,9 @@ namespace GHOSTWing
 
             if (shape.Contains("Cross"))
             {
-                // Top
                 AddLine(0, -gap, 0, -gap - size, brush, thickness);
-                // Bottom
                 AddLine(0, gap, 0, gap + size, brush, thickness);
-                // Left
                 AddLine(-gap, 0, -gap - size, 0, brush, thickness);
-                // Right
                 AddLine(gap, 0, gap + size, 0, brush, thickness);
             }
 
@@ -130,7 +123,7 @@ namespace GHOSTWing
         public void UpdateFovCircle(bool enabled, double size)
         {
             if (FovCircle == null) return;
-            
+
             if (!enabled || size <= 0)
             {
                 FovCircle.Visibility = Visibility.Hidden;

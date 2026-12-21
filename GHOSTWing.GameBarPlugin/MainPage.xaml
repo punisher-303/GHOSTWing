@@ -10,26 +10,30 @@
     <Grid x:Name="RootGrid">
         <!-- SETTINGS PANEL (Only visible/clickable when Game Bar is open) -->
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
-            <Button x:Name="btnCenterFullscreen" Content="Center &amp; Fullscreen" Background="#20FFFFFF" Foreground="White" BorderBrush="#50FFFFFF" BorderThickness="1" Padding="10,5" Click="btnCenterFullscreen_Click" />
+            <Button x:Name="btnCenterFullscreen" Content="Center &amp; Fullscreen" Background="#1C212C" Foreground="#5B8DEF" BorderBrush="#5B8DEF" BorderThickness="1" Padding="10,5" Click="btnCenterFullscreen_Click" />
         </StackPanel>
 
         <!-- STATS OVERLAY -->
-        <Border x:Name="StatsContainer" 
+        <Border x:Name="StatsContainer"
                 IsHitTestVisible="False"
-                Visibility="Collapsed" 
-                HorizontalAlignment="Left" 
-                VerticalAlignment="Top" 
-                Padding="6,4" 
-                CornerRadius="6" 
-                Background="#20000000" 
-                BorderThickness="1" 
-                BorderBrush="White">
+                Visibility="Collapsed"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Padding="8,4"
+                CornerRadius="8"
+                Background="#CC1C212C"
+                BorderThickness="1"
+                BorderBrush="#5B8DEF">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="VP: " Foreground="White" FontSize="11" FontWeight="Bold"/>
-                <TextBlock x:Name="txtVP" Text="1.25" Foreground="Lime" FontSize="11" FontWeight="Black" Margin="0,0,10,0"/>
-                
-                <TextBlock Text="DL: " Foreground="White" FontSize="11" FontWeight="Bold"/>
-                <TextBlock x:Name="txtDL" Text="5ms" Foreground="Lime" FontSize="11" FontWeight="Black"/>
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="#8B919E" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBlock Text="VP: " Foreground="#A8B2C4" FontSize="11" FontWeight="Bold"/>
+                <TextBlock x:Name="txtVP" Text="0.00" Foreground="#5B8DEF" FontSize="11" FontWeight="Black" Margin="0,0,10,0"/>
+
+                <TextBlock Text="HP: " Foreground="#A8B2C4" FontSize="11" FontWeight="Bold"/>
+                <TextBlock x:Name="txtHP" Text="0.00" Foreground="#5B8DEF" FontSize="11" FontWeight="Black" Margin="0,0,10,0"/>
+
+                <TextBlock Text="DL: " Foreground="#A8B2C4" FontSize="11" FontWeight="Bold"/>
+                <TextBlock x:Name="txtDL" Text="5ms" Foreground="#5B8DEF" FontSize="11" FontWeight="Black"/>
             </StackPanel>
         </Border>
 
@@ -47,10 +51,10 @@
                 Margin="0,200,0,0"
                 Padding="15,5"
                 CornerRadius="15"
-                Background="#B3000000"
+                Background="#CC1C212C"
                 BorderThickness="1"
-                BorderBrush="#D32F2F">
-            <TextBlock x:Name="txtToast" Text="Notification" Foreground="White" FontSize="14" FontWeight="Bold" />
+                BorderBrush="#5B8DEF">
+            <TextBlock x:Name="txtToast" Text="Notification" Foreground="#5B8DEF" FontSize="14" FontWeight="Bold" />
         </Border>
     </Grid>
 </Page>

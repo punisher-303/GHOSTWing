@@ -20,15 +20,11 @@
     </Window.Resources>
 
     <Grid>
-        <Border x:Name="HUDBorder" Background="#B3000000" CornerRadius="15" BorderBrush="#D32F2F" BorderThickness="1" Padding="15,5" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0">
+        <Border x:Name="HUDBorder" Background="#CC1C212C" CornerRadius="6" BorderBrush="#5B8DEF" BorderThickness="1" Padding="15,5" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="HUDTransform" Y="10"/>
             </Border.RenderTransform>
-            <TextBlock x:Name="txtHUD" Text="PRESET: M4A1" Foreground="White" FontSize="14" FontWeight="Bold" TextAlignment="Center">
-                <TextBlock.Effect>
-                    <DropShadowEffect BlurRadius="4" ShadowDepth="0" Color="Black" Opacity="0.8"/>
-                </TextBlock.Effect>
-            </TextBlock>
+            <TextBlock x:Name="txtHUD" Text="PRESET: M4A1" Foreground="#F4F6F9" FontSize="13" FontWeight="SemiBold" TextAlignment="Center"/>
         </Border>
     </Grid>
 </Window>

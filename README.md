@@ -1,20 +1,15 @@
-# 🦅 GHOSTWing – Professional Anti-Recoil Controller
+# 🦅 GHOSTWing – Anti-Recoil Controller
 
 ![Version](https://img.shields.io/github/v/release/punisher-303/GHOSTWing?style=for-the-badge&color=red)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue?style=for-the-badge)
 ![Framework](https://img.shields.io/badge/.NET-10.0-purple?style=for-the-badge)
-![Status](https://img.shields.io/badge/Status-Production--Ready-success?style=for-the-badge)
 
 <p align="center">
   <img src="Screenshots1.png" alt="GHOSTWing UI 1" width="400">
   <img src="Screenshots2.png" alt="GHOSTWing UI 2" width="400">
 </p>
-<p align="center">
-  <img src="Screenshots3.png" alt="GHOSTWing UI 3" width="400">
-  <img src="Screenshots4.png" alt="GHOSTWing UI 4" width="400">
-</p>
 
-**GHOSTWing** is a high-precision, industrial-grade anti-recoil utility for Windows. Designed for power users and enthusiasts, it provides low-latency, sub-pixel movement control to neutralize weapon recoil in any environment. Built with a focus on stealth and performance, GHOSTWing is the ultimate companion for precision input management.
+**GHOSTWing** is a low-latency anti-recoil utility for Windows. It uses sub-pixel movement control to counter weapon recoil in games. Version 1.1.0 has a clean light professional UI.
 
 ## 🎮 Supported Games
 
@@ -27,57 +22,68 @@ GHOSTWing works with any game that supports raw or standard mouse input, includi
 - **Apex Legends**
 - **All First-Person / Third-Person Shooters**
 
-## 🛑 Important Disclaimer & Safety
+## 🛑 Important Disclaimer
 
-**GHOSTWing is NOT a "hack" or "cheat" in the traditional sense.**
+- **Pure Automation**: It does not inject code, modify game files, or read game memory. It simulates mouse movement with standard Windows APIs.
+- **Stealth First**: Streamer Mode hides the app from screen capture software. Using any input automation may violate the **Terms of Service (ToS)** of some games.
+- **Use Responsibly**: This software is provided "as is". The developers are not responsible for account actions or damages from its use.
 
-- **Pure Automation**: It does not inject code, modify game files, or read game memory. It is a high-precision **mouse automation utility** that simulates natural input movement via standard Windows APIs.
-- **Stealth First**: While it is designed to be as stealthy as possible (using Streamer Mode and low-level hooks), using any form of input automation may violate the **Terms of Service (ToS)** of certain competitive games.
-- **Use Responsibly**: This software is provided "as is". The developers are not responsible for any account actions or damages resulting from its use.
-
-## ✨ Key Features
+## ✨ Features
 
 ### 🎯 High-Precision Engine
 
-- **Sub-pixel Movement**: Uses fractional accumulation logic to handle tiny recoil adjustments (e.g., `0.01` steps) without jitter.
-- **Micro-Delay Control**: Fine-tune the processing loop from **5ms to 50ms** to match your game's engine or fire rate.
-- **Dual Activation Modes**: Choose between **Hold Right + Left Mouse** or **Hold Left Mouse Only** to suit your playstyle.
+- **Sub-pixel Movement**: Fractional accumulation handles small recoil steps (for example `0.01`) without jitter.
+- **Micro-Delay Control**: Cycle delay from **1ms to 50ms**.
+- **Dual Activation Modes**: **Right + Left Mouse** or **Left Mouse Only**.
+- **Adaptive Recoil Ramp**: Pull starts at a set percent and ramps to 100% over a set time. This matches real recoil build-up.
+- **Tactical Peek Engine**: Holds your crouch key while firing, then releases it.
+- **Live Telemetry**: The Intelligence page shows engine state, activation mode, ramp stage, live multiplier, stance and base pull.
 
-### 🕵️ Advanced Stealth Features (New!)
+### 🕵️ Stealth Features
 
-- **Streamer Mode (Content Hide)**: Automatically excludes the application window from screen capture software like **OBS, Discord, and Windows Game Bar**. Your viewers see nothing, even if the app is open on your screen.
-- **Taskbar Stealth**: Completely removes the app from the Windows Taskbar. No icon, no name—total "ghost" operation.
-- **System Tray Integration**: Manage the app entirely from the system tray (near the clock) for a clean workspace.
+- **Streamer Mode**: Hides the app and overlays from **OBS, Discord, and Windows Game Bar** with `SetWindowDisplayAffinity`.
+- **Taskbar Stealth**: Removes the app from the Windows taskbar.
+- **System Tray**: Tray icon with Open, Toggle Engine and Exit.
+
+### 🎯 Crosshair & Overlays
+
+- **5 Crosshair Shapes**: Cross, Circle, Dot, Cross + Circle, Cross + Dot.
+- **5 Colors**, size, stroke width, center gap, opacity, center dot and outline.
+- **Hide on ADS**: Hides the crosshair while holding Right Click.
+- **FOV Ring**: Thin ring around the crosshair with size control.
+- **Stats Overlay**: Shows vertical pull, horizontal pull, delay and engine state with color, size and position controls.
+- **Game Bar Plugin (Beta)**: Overlay widget for Windows Game Bar with all crosshair shapes and live stats.
 
 ### 📂 Preset & Profile Management
 
-- **Named Profiles**: Save unique configurations for different weapons (e.g., AK-47, M4, SMG).
-- **Global Hotkeys**: Switch between weapon profiles instantly in-game using custom keyboard shortcuts.
-- **Export/Import**: Share your weapon configurations with others or backup your settings via JSON files.
+- **Named Profiles**: Save configurations for different weapons.
+- **Global Hotkeys**: Switch weapon profiles in game with keyboard or mouse shortcuts.
+- **Export / Import**: Share presets as JSON files.
+- **Calibration**: Stance detection (crouch multiplier), attachment engine, quick vertical -/+ hotkeys with a step size, and a global multiplier.
 
-### 🛠️ Professional Architecture
+### 🛠️ System
 
-- **Auto-Update Engine**: Checks for the latest version and community updates automatically on startup.
-- **Modern UI**: Dark-themed, high-contrast interface designed for low light environments.
-- **Zero Installation**: Portable executable that stores settings in `%APPDATA%\GHOSTWing` for persistence.
+- **Auto-Update Check**: Checks the latest version on startup.
+- **Run on Windows Startup**, **Minimize to Tray**, **Start Minimized**, **Pause Recoil on Menus**.
+- **Process Priority** and **Application Opacity** controls.
+- **Zero Installation**: Portable executable. Settings are stored in `%APPDATA%\GHOSTWing`.
 
 ## 🚀 Getting Started
 
 ### Installation
 
-GHOSTWing is portable and requires no installation.
-
 1. Download the latest release.
 2. Extract the files to a folder of your choice.
-3. Run `GHOSTWing.exe`.
+3. Run `GHOSTWing.exe` (as administrator).
 
 ### Basic Usage
 
 1. **Neutralize Recoil**: Move the **Vertical** and **Horizontal** sliders until your recoil pattern is countered.
-2. **Set the Fire Rate**: Adjust the **Delay** slider (5ms-7ms is ideal for most modern shooters).
-3. **Create a Profile**: Enter a weapon name (e.g., "Assault-Rifle"), set a shortcut, and click **Save / Update**.
-4. **Enable Stealth**: Toggle **Streamer Mode** in the Control Panel to hide the app from your screen recordings and taskbar.
-5. **Activate**: Use your global **Toggle Key** to start/stop the controller while in-game.
+2. **Set the Fire Rate**: Adjust the **Cycle Delay** slider (5ms–7ms is common for modern shooters).
+3. **Create a Preset**: Enter a weapon name, set a shortcut, and click **Save / Update**.
+4. **Tune Intelligence**: Set the ramp time and start strength on the Intelligence page. Optionally enable Tactical Peek.
+5. **Enable Stealth**: Turn on **Stealth Mode** to hide the app from recordings and the taskbar.
+6. **Activate**: Use your global **Toggle Key**, or the engine switch, to start and stop the controller.
 
 ## 💻 Developer Information
 
@@ -85,25 +91,22 @@ GHOSTWing is portable and requires no installation.
 
 - **Language**: C# 13 / .NET 10.0
 - **Framework**: Windows Presentation Foundation (WPF)
-- **APIs**: Low-level Win32 Hooks (`user32.dll`), `SetWindowDisplayAffinity` for stealth.
+- **APIs**: Low-level Win32 hooks (`user32.dll`), `SendInput`, `SetWindowDisplayAffinity`
 
 ### Build Instructions
 
-To build the project from source, ensure you have the .NET 10 SDK installed:
-
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+dotnet publish GHOSTWing/GHOSTWing.csproj -r win-x64 -c Release -p:PublishSingleFile=true -p:SelfContained=false -p:IncludeNativeLibrariesForSelfExtract=true
 ```
+
+Or run `build.bat`. Output goes to `publish\GHOSTWing.exe`.
 
 ## 📂 Configuration Storage
 
-Settings and presets are securely stored in the following directory:
-`%APPDATA%\GHOSTWing\`
+Settings and presets are stored in `%APPDATA%\GHOSTWing\`:
 
-Files included:
-
-- `settings.json`: Global application preferences and stealth states.
-- `Presets/`: A directory containing your custom weapon JSON files.
+- `settings.json`: Global preferences, calibration and overlay states.
+- `presets.json`: Weapon presets.
 
 **Produced by GHOST-404**
 *Empowering precision through code.*

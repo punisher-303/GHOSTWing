@@ -1,0 +1,68 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$csproj = Get-Content GHOSTWing/GHOSTWing.csproj
+          $version = @($csproj.Project.PropertyGroup.Version)[0]
+          if (-not $version) { throw "No Version found in GHOSTWing.csproj" }
+          Write-Output "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish exe
+        run: >-
+          dotnet publish GHOSTWing/GHOSTWing.csproj
+          -r win-x64 -c Release
+          -p:PublishSingleFile=true
+          -p:SelfContained=false
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          -o publish
+
+      - name: Read release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $lines = Get-Content CHANGELOG.md
+          $start = ($lines | Select-String -SimpleMatch "## [$version]" | Select-Object -First 1).LineNumber
+          if (-not $start) { throw "No CHANGELOG.md entry for version $version" }
+          $notes = @()
+          for ($i = $start - 1; $i -lt $lines.Count; $i++) {
+            if ($i -gt ($start - 1) -and $lines[$i] -match '^## \[') { break }
+            $notes += $lines[$i]
+          }
+          ($notes -join "`n").Trim() | Set-Content -Path release_notes.md -Encoding utf8
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: GHOSTWing ${{ steps.version.outputs.tag }}
+          body_path: release_notes.md
+          files: publish/GHOSTWing.exe
+          draft: false
+          prerelease: false

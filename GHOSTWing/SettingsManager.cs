@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace GHOSTWing
 {
@@ -11,13 +10,14 @@ namespace GHOSTWing
         public string WeaponCycleShortcut { get; set; } = "";
         public string LevelCycleShortcut { get; set; } = "";
         public bool IsStreamerMode { get; set; } = false;
-        
+
         // System Settings
         public bool RunOnStartup { get; set; } = false;
         public bool MinimizeToTray { get; set; } = false;
         public bool StartMinimized { get; set; } = false;
         public string PriorityClass { get; set; } = "High";
         public double AppOpacity { get; set; } = 1.0;
+        public string Theme { get; set; } = "Light";
 
         // Engine & UX
         public bool ShowOnScreenHUD { get; set; } = true;
@@ -25,7 +25,7 @@ namespace GHOSTWing
         public bool PauseRecoilWhenCursorVisible { get; set; } = true;
         public string ActivationMode { get; set; } = "RightAndLeft";
         public string LastSelectedPreset { get; set; } = "";
-        
+
         // Cached Manual Sliders
         public double LastVertical { get; set; } = 0;
         public double LastHorizontal { get; set; } = 0;
@@ -47,12 +47,12 @@ namespace GHOSTWing
         public bool CrosshairDot { get; set; } = true;
         public bool CrosshairOutline { get; set; } = true;
         public bool HideOnADS { get; set; } = false;
-
-
+        public bool FovCircleEnabled { get; set; } = false;
+        public double FovCircleSize { get; set; } = 160;
 
         // Stats Overlay Settings
         public bool StatsOverlayEnabled { get; set; } = false;
-        public int StatsOverlayColorIndex { get; set; } = 1; // Default to Red (matching crosshair colors usually)
+        public int StatsOverlayColorIndex { get; set; } = 1;
         public double StatsOverlaySize { get; set; } = 12.0;
         public int StatsOverlayX { get; set; } = 10;
         public int StatsOverlayY { get; set; } = 500;
@@ -63,10 +63,7 @@ namespace GHOSTWing
         public string CalibUpKey { get; set; } = "";
         public string CalibDownKey { get; set; } = "";
         public string StanceCrouchKey { get; set; } = "C";
-        public string StanceSprintKey { get; set; } = "LShift";
         public double CrouchMultiplier { get; set; } = 0.8;
-        public string AttachmentToggleKey { get; set; } = "";
-        public bool IsAttachmentActive { get; set; } = false;
         public double GlobalRecoilMultiplier { get; set; } = 1.0;
         public bool ShowCalibNotifications { get; set; } = true;
     }
@@ -80,32 +77,40 @@ namespace GHOSTWing
 
         public AppSettings Settings { get; set; } = new AppSettings();
 
+        private readonly object _ioLock = new object();
+
         public void Load()
         {
-            if (File.Exists(FilePath))
+            lock (_ioLock)
             {
-                string json = File.ReadAllText(FilePath);
-                Settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                try
+                {
+                    if (File.Exists(FilePath))
+                    {
+                        string json = File.ReadAllText(FilePath);
+                        Settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+                    }
+                }
+                catch
+                {
+                    Settings = new AppSettings();
+                }
             }
         }
 
-        private readonly object _saveLock = new object();
-
         public void Save()
         {
-            Task.Run(() =>
+            lock (_ioLock)
             {
-                lock (_saveLock)
+                try
                 {
-                    try
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                        string json = JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true });
-                        File.WriteAllText(FilePath, json);
-                    }
-                    catch { }
+                    string? dir = Path.GetDirectoryName(FilePath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    string json = JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true });
+                    File.WriteAllText(FilePath, json);
                 }
-            });
+                catch { }
+            }
         }
     }
 }

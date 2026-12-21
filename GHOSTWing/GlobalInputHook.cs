@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 using System.Diagnostics;
@@ -23,7 +24,7 @@ namespace GHOSTWing
         private const int WM_XBUTTONDOWN = 0x020B;
 
         public delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
-        
+
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelHookProc lpfn, IntPtr hMod, uint dwThreadId);
 
@@ -75,22 +76,8 @@ namespace GHOSTWing
         public static bool IsLeftButtonPressed { get; private set; }
         public static bool IsRightButtonPressed { get; private set; }
 
-        // Physical mouse delta tracking (raw movement from sensor)
-        private static int _accumulatedPhysicalX = 0;
-        private static int _accumulatedPhysicalY = 0;
-        private static readonly object _deltaLock = new object();
-
-        public static (int X, int Y) GetAndResetPhysicalDeltas()
-        {
-            lock (_deltaLock)
-            {
-                int x = _accumulatedPhysicalX;
-                int y = _accumulatedPhysicalY;
-                _accumulatedPhysicalX = 0;
-                _accumulatedPhysicalY = 0;
-                return (x, y);
-            }
-        }
+        // Held key tracking (prevents auto-repeat from firing shortcuts many times)
+        private static readonly HashSet<int> _heldKeys = new HashSet<int>();
 
         // Modifier state tracking
         private static bool isCtrlPressed = false;
@@ -117,6 +104,7 @@ namespace GHOSTWing
                 UnhookWindowsHookEx(_mouseHookID);
                 _mouseHookID = IntPtr.Zero;
             }
+            _heldKeys.Clear();
         }
 
         private static IntPtr SetHook(int hookId, LowLevelHookProc proc)
@@ -139,6 +127,7 @@ namespace GHOSTWing
 
                 bool isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
                 bool isUp = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+                bool isInjected = (kb.flags & 0x10) != 0; // LLKHF_INJECTED
 
                 if (key == Key.LeftCtrl || key == Key.RightCtrl) isCtrlPressed = isDown;
                 if (key == Key.LeftShift || key == Key.RightShift) isShiftPressed = isDown;
@@ -146,14 +135,23 @@ namespace GHOSTWing
 
                 if (isDown)
                 {
-                    // Ignore if it's just a modifier key
-                    if (key != Key.LeftCtrl && key != Key.RightCtrl &&
-                        key != Key.LeftShift && key != Key.RightShift &&
-                        key != Key.LeftAlt && key != Key.RightAlt && key != Key.System)
+                    bool isModifier = key == Key.LeftCtrl || key == Key.RightCtrl ||
+                                      key == Key.LeftShift || key == Key.RightShift ||
+                                      key == Key.LeftAlt || key == Key.RightAlt || key == Key.System;
+
+                    if (!isModifier && !isInjected)
                     {
-                        string shortcut = BuildShortcutString(key.ToString());
-                        OnShortcutPressed?.Invoke(shortcut);
+                        // Fire only on the first key-down, not on auto-repeat
+                        if (_heldKeys.Add(kb.vkCode))
+                        {
+                            string shortcut = BuildShortcutString(key.ToString());
+                            OnShortcutPressed?.Invoke(shortcut);
+                        }
                     }
+                }
+                else if (isUp)
+                {
+                    _heldKeys.Remove(kb.vkCode);
                 }
             }
             return CallNextHookEx(_keyboardHookID, nCode, wParam, lParam);
@@ -164,7 +162,7 @@ namespace GHOSTWing
             if (nCode >= 0)
             {
                 var mouseHookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                
+
                 // IGNORE INJECTED EVENTS (e.g. from our own SendInput) to prevent hook timeout/lag loops
                 if ((mouseHookStruct.flags & 0x01) != 0) // LLMHF_INJECTED
                 {
@@ -179,12 +177,6 @@ namespace GHOSTWing
                 else if (msg == WM_RBUTTONDOWN) IsRightButtonPressed = true;
                 else if (msg == WM_RBUTTONUP) IsRightButtonPressed = false;
 
-                // Track physical movement deltas
-                if (msg == 0x0200) // WM_MOUSEMOVE
-                {
-                    UpdatePhysicalDelta(mouseHookStruct.pt.x, mouseHookStruct.pt.y);
-                }
-                
                 if (msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN)
                 {
                     string buttonName = "";
@@ -204,23 +196,6 @@ namespace GHOSTWing
                 }
             }
             return CallNextHookEx(_mouseHookID, nCode, wParam, lParam);
-        }
-
-        private static int _lastHookX = -1;
-        private static int _lastHookY = -1;
-
-        private static void UpdatePhysicalDelta(int x, int y)
-        {
-            if (_lastHookX != -1)
-            {
-                lock (_deltaLock)
-                {
-                    _accumulatedPhysicalX += (x - _lastHookX);
-                    _accumulatedPhysicalY += (y - _lastHookY);
-                }
-            }
-            _lastHookX = x;
-            _lastHookY = y;
         }
 
         private static string BuildShortcutString(string mainKey)
