@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GHOSTWing | Anti-Recoil Controller for Windows</title>
+    <meta name="description" content="GHOSTWing is a clean, low-latency anti-recoil controller for Windows. Sub-pixel movement, custom crosshair, stats overlay, presets and stealth mode.">
+    <link rel="icon" href="assets/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="grain" aria-hidden="true"></div>
+
+    <!-- ============ ICON SPRITE ============ -->
+    <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="1" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="23"/><line x1="1" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="23" y2="12"/></symbol>
+        <symbol id="i-timer" viewBox="0 0 24 24"><line x1="9" y1="2" x2="15" y2="2"/><line x1="12" y1="14" x2="15" y2="10"/><circle cx="12" cy="14" r="8"/></symbol>
+        <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><line x1="12" y1="6" x2="12" y2="10"/></symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 20 9 4 6 12 2 12"/></symbol>
+        <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="21"/><line x1="3" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="21" y2="12"/></symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></symbol>
+        <symbol id="i-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/><circle cx="12" cy="12" r="1.5"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></symbol>
+        <symbol id="i-tray" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+        <symbol id="i-gamepad" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15" cy="13" r="1"/><circle cx="18" cy="11" r="1"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/></symbol>
+        <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="7" y1="6.5" x2="7" y2="6.5"/></symbol>
+    </svg>
+
+    <!-- ============ HEADER ============ -->
+    <header class="site-header">
+        <div class="nav wrap">
+            <a class="brand" href="#top" aria-label="GHOSTWing home">
+                <img src="assets/logo.png" alt="" width="26" height="26">
+                <span>GHOSTWing</span>
+                <span class="ver-pill" id="navVersion">v1.2.0</span>
+            </a>
+            <nav class="nav-links" aria-label="Main">
+                <a href="#features">Features</a>
+                <a href="#preview">Interface</a>
+                <a href="#range">Range</a>
+                <a href="#download">Download</a>
+                <a href="#changelog">Changelog</a>
+            </nav>
+            <div class="nav-actions">
+                <button class="theme-toggle" id="themeToggle" role="switch" aria-checked="false" aria-label="Dark mode" title="Switch light or dark theme">
+                    <svg class="icon icon-sun"><use href="#i-sun"/></svg>
+                    <svg class="icon icon-moon"><use href="#i-moon"/></svg>
+                    <span class="theme-track"><span class="theme-knob"></span></span>
+                </button>
+                <a class="btn btn-primary btn-sm nav-download" data-download href="https://github.com/punisher-303/GHOSTWing/releases/latest" target="_blank" rel="noopener">
+                    <svg class="icon"><use href="#i-download"/></svg><span>Download</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main id="top">
+        <!-- ============ HERO ============ -->
+        <section class="hero wrap">
+            <div class="hero-copy">
+                <span class="eyebrow">Anti-recoil controller · Windows</span>
+                <h1>Exact recoil control.<br><span class="accent">Clean and calm.</span></h1>
+                <p class="lead">GHOSTWing is a low-latency anti-recoil utility for Windows. It pulls your mouse in small, exact steps to counter weapon recoil. One portable exe. No glow, no clutter, no 3D.</p>
+                <div class="hero-actions">
+                    <a class="btn btn-primary btn-lg" data-download href="https://github.com/punisher-303/GHOSTWing/releases/latest" target="_blank" rel="noopener">
+                        <svg class="icon"><use href="#i-download"/></svg><span data-download-label>Download for Windows</span>
+                    </a>
+                    <a class="btn btn-ghost btn-lg" href="#preview">Try the interface</a>
+                </div>
+                <ul class="hero-meta">
+                    <li><span class="pulse-dot" aria-hidden="true"></span>Latest release <strong data-version>v1.2.0</strong></li>
+                    <li data-size>~0.4 MB portable exe</li>
+                    <li>Windows 10 / 11 · 64-bit</li>
+                </ul>
+            </div>
+            <div class="hero-visual">
+                <div class="preview-card">
+                    <div class="preview-head">
+                        <span>Live preview</span>
+                        <span class="badge" data-engine-badge>Offline</span>
+                    </div>
+                    <canvas class="preview-canvas js-preview" width="320" height="320" aria-label="Crosshair and recoil preview"></canvas>
+                    <p class="preview-foot">The crosshair and recoil pull shown here match the controls in the interface section below.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ GAMES STRIP ============ -->
+        <section class="strip">
+            <div class="wrap strip-inner">
+                <span class="strip-label">Works with</span>
+                <span class="chip">PUBG PC</span>
+                <span class="chip">Call of Duty</span>
+                <span class="chip">Warzone</span>
+                <span class="chip">Valorant</span>
+                <span class="chip">Fortnite</span>
+                <span class="chip">Apex Legends</span>
+                <span class="chip">Any FPS / TPS with mouse input</span>
+            </div>
+        </section>
+
+        <!-- ============ FEATURES ============ -->
+        <section id="features" class="section">
+            <div class="wrap">
+                <div class="section-head">
+                    <span class="eyebrow">All features</span>
+                    <h2>Everything in the app. <span class="accent">Nothing that does nothing.</span></h2>
+                    <p>Version <span data-version>v1.2.0</span> keeps only real, working tools. Old account, plan and device lock code is gone.</p>
+                </div>
+                <div class="feature-grid">
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-target"/></svg></div>
+                        <h3>Sub-pixel recoil engine</h3>
+                        <p>Small leftover moves carry to the next step, so values like 0.01 work with no jitter. Each mouse move goes straight to Windows with no extra delay thread.</p>
+                        <div class="tags"><span>SendInput</span><span>0.01 step</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-timer"/></svg></div>
+                        <h3>Cycle delay control</h3>
+                        <p>Set the time between pull steps from 1 ms to 50 ms. Short delay for rapid fire. Longer delay for slow weapons or a more stable pull.</p>
+                        <div class="tags"><span>1–50 ms</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-mouse"/></svg></div>
+                        <h3>Two activation modes</h3>
+                        <p>The pull runs on Right + Left mouse, or on Left mouse only. A global toggle key starts and stops the engine in game.</p>
+                        <div class="tags"><span>Right + Left</span><span>Left only</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-crosshair"/></svg></div>
+                        <h3>Custom crosshair overlay</h3>
+                        <p>Five shapes: Cross, Circle, Dot, Cross + Circle and Cross + Dot. Five colors, size 2–50, stroke width 1–5, center gap, opacity, center dot and outline.</p>
+                        <div class="tags"><span>5 shapes</span><span>5 colors</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-eye-off"/></svg></div>
+                        <h3>Hide on ADS</h3>
+                        <p>The crosshair hides while you hold Right Click. Scope reticles stay clean when you aim.</p>
+                        <div class="tags"><span>Right Click</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-ring"/></svg></div>
+                        <h3>FOV ring</h3>
+                        <p>A thin ring around the crosshair marks your field of view. Set the ring size from 40 to 500.</p>
+                        <div class="tags"><span>New in 1.2.0</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-activity"/></svg></div>
+                        <h3>Live stats overlay</h3>
+                        <p>Shows vertical pull, horizontal pull, cycle delay and engine state on top of your game. Seven colors, text size 8–32 and exact X / Y position.</p>
+                        <div class="tags"><span>7 colors</span><span>X / Y position</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-sliders"/></svg></div>
+                        <h3>Calibration</h3>
+                        <p>Crouch detection scales the pull with a crouch key and crouch multiplier. Increment keys change the pull in game by a set step. A global multiplier scales all pulls. Sliders snap to 0.01.</p>
+                        <div class="tags"><span>Stance</span><span>Multiplier</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-layers"/></svg></div>
+                        <h3>Presets and profiles</h3>
+                        <p>Save a preset for each weapon, bind a hotkey and switch profiles in game. Export and import presets as JSON files.</p>
+                        <div class="tags"><span>Hotkeys</span><span>JSON</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
+                        <h3>Stealth mode</h3>
+                        <p>Hides the app and overlays from OBS, Discord and screen capture. Taskbar stealth keeps the app out of the taskbar.</p>
+                        <div class="tags"><span>Anti-capture</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-tray"/></svg></div>
+                        <h3>Tray and startup</h3>
+                        <p>Send the app to the system tray. Open it, toggle the engine or exit from the tray icon. Run on Windows startup, minimize to tray and start minimized are optional.</p>
+                        <div class="tags"><span>System tray</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-gauge"/></svg></div>
+                        <h3>Performance and system</h3>
+                        <p>Set process priority (Normal up to Realtime) and app opacity from 20% to 100%. Pause recoil on menus when the mouse pointer is visible.</p>
+                        <div class="tags"><span>Priority</span><span>Opacity</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-gamepad"/></svg></div>
+                        <h3>Game Bar plugin (Beta)</h3>
+                        <p>An overlay widget for Windows Game Bar with all crosshair shapes and live stats. Use it when exclusive fullscreen blocks the desktop overlay.</p>
+                        <div class="tags"><span>Beta</span></div>
+                    </article>
+                    <article class="feature-card">
+                        <div class="f-icon"><svg class="icon"><use href="#i-refresh"/></svg></div>
+                        <h3>Auto update check</h3>
+                        <p>The app checks the latest version on startup. It shows a clear notice when a newer release is ready.</p>
+                        <div class="tags"><span>Startup check</span></div>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ INTERACTIVE APP UI ============ -->
+        <section id="preview" class="section alt">
+            <div class="wrap">
+                <div class="section-head">
+                    <span class="eyebrow">Try the interface</span>
+                    <h2>The real app UI. <span class="accent">Click it. Move it.</span></h2>
+                    <p>This is a working copy of the GHOSTWing window. Change the sliders, shapes and switches. The preview and the values update at once. It does not touch your mouse.</p>
+                </div>
+
+                <div class="app-demo" id="appDemo">
+                    <div class="app-titlebar">
+                        <div class="app-brand">
+                            <img src="assets/logo.png" alt="" width="22" height="22">
+                            <span class="app-name">GHOSTWing</span>
+                            <span class="app-sub">Anti-recoil controller</span>
+                        </div>
+                        <div class="app-title-right">
+                            <span class="ver-pill" id="appVersionPill">v1.2.0</span>
+                        </div>
+                    </div>
+
+                    <div class="app-tabs" role="tablist" aria-label="App pages">
+                        <button class="app-tab active" data-tab="recoil" role="tab" aria-selected="true"><svg class="icon"><use href="#i-mouse"/></svg><span>Recoil Control</span></button>
+                        <button class="app-tab" data-tab="crosshair" role="tab" aria-selected="false"><svg class="icon"><use href="#i-crosshair"/></svg><span>Crosshair</span></button>
+                        <button class="app-tab" data-tab="calibration" role="tab" aria-selected="false"><svg class="icon"><use href="#i-sliders"/></svg><span>Calibration</span></button>
+                        <button class="app-tab" data-tab="stats" role="tab" aria-selected="false"><svg class="icon"><use href="#i-activity"/></svg><span>Stats Overlay</span></button>
+                        <button class="app-tab" data-tab="settings" role="tab" aria-selected="false"><svg class="icon"><use href="#i-settings"/></svg><span>Settings</span></button>
+                    </div>
+
+                    <div class="app-body">
+                        <aside class="app-preview">
+                            <div class="preview-card">
+                                <div class="preview-head">
+                                    <span>Overlay preview</span>
+                                    <span class="badge" data-engine-badge>Offline</span>
+                                </div>
+                                <canvas class="preview-canvas js-preview" id="demoCanvas" width="320" height="320" aria-label="Interactive overlay preview"></canvas>
+                                <p class="preview-foot">Hold Right Click on the preview to test Hide on ADS.</p>
+                            </div>
+                            <button class="btn btn-primary app-engine-btn" id="engineToggle">
+                                <svg class="icon" id="engineIcon"><use href="#i-play"/></svg><span id="engineLabel">Start engine</span>
+                            </button>
+                        </aside>
+
+                        <div class="app-pages">
+                            <!-- RECOIL CONTROL -->
+                            <section class="app-page active" data-page="recoil" role="tabpanel">
+                                <header class="page-head">
+                                    <h3>Recoil Control</h3>
+                                    <p>Set your pull values, cycle delay and activation mode for the recoil engine.</p>
+                                </header>
+                                <div class="app-cols">
+                                    <div class="card">
+                                        <h4 class="card-title">Recoil Configuration</h4>
+                                        <div class="slider-row">
+                                            <label for="sVertical">Vertical Pull</label>
+                                            <input id="sVertical" type="range" min="0" max="5" step="0.01" value="1.20">
+                                            <output for="sVertical" data-out="vertical">1.20</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="sHorizontal">Horizontal Pull</label>
+                                            <input id="sHorizontal" type="range" min="-2" max="2" step="0.01" value="0.40">
+                                            <output for="sHorizontal" data-out="horizontal">0.40</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="sDelay">Cycle Delay</label>
+                                            <input id="sDelay" type="range" min="1" max="50" step="1" value="8">
+                                            <output for="sDelay" data-out="delay">8</output>
+                                        </div>
+                                        <p class="hint">Tip: 5 ms is good for rapid fire. Use 7 ms or more for slower weapons or a more stable pull.</p>
+                                    </div>
+                                    <div class="card">
+                                        <h4 class="card-title">Engine Controls</h4>
+                                        <div class="field-label">ACTIVATION MODE</div>
+                                        <div class="radio-row">
+                                            <label class="radio"><input type="radio" name="activation" value="rightLeft" checked><span>Right + Left</span></label>
+                                            <label class="radio"><input type="radio" name="activation" value="leftOnly"><span>Left Only</span></label>
+                                        </div>
+                                        <div class="switch-row">
+                                            <div><strong>Stealth Mode</strong><small>Hide the app from screen capture.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="stealth" aria-label="Stealth mode"></button>
+                                        </div>
+                                        <div class="switch-row">
+                                            <div><strong>Crosshair overlay</strong><small>Show the crosshair and FOV ring.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="crosshairEnabled" aria-label="Crosshair overlay"></button>
+                                        </div>
+                                        <div class="switch-row no-border">
+                                            <div><strong>Stats overlay</strong><small>Show pull values and state in the preview.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="statsEnabled" aria-label="Stats overlay"></button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="card">
+                                    <h4 class="card-title">Preset Loadout</h4>
+                                    <div class="preset-form">
+                                        <input id="presetName" type="text" maxlength="24" placeholder="Preset name (for example M762)" aria-label="Preset name">
+                                        <button class="btn btn-primary" id="btnSavePreset">Save / Update</button>
+                                    </div>
+                                    <ul class="preset-list" id="presetList"></ul>
+                                    <p class="hint">A preset stores vertical pull, horizontal pull and cycle delay. Load a preset to copy these values to the sliders.</p>
+                                </div>
+                            </section>
+
+                            <!-- CROSSHAIR -->
+                            <section class="app-page" data-page="crosshair" role="tabpanel">
+                                <header class="page-head">
+                                    <h3>Crosshair</h3>
+                                    <p>Pick the shape, color and size of the overlay crosshair.</p>
+                                </header>
+                                <div class="app-cols">
+                                    <div class="card">
+                                        <h4 class="card-title">Crosshair Customizer</h4>
+                                        <div class="select-row">
+                                            <label for="cShape">Shape Type</label>
+                                            <select id="cShape">
+                                                <option value="cross" selected>Cross</option>
+                                                <option value="circle">Circle</option>
+                                                <option value="dot">Dot</option>
+                                                <option value="crossCircle">Cross + Circle</option>
+                                                <option value="crossDot">Cross + Dot</option>
+                                            </select>
+                                        </div>
+                                        <div class="select-row">
+                                            <label for="cColor">Primary Color</label>
+                                            <select id="cColor">
+                                                <option value="green">Green</option>
+                                                <option value="red" selected>Red</option>
+                                                <option value="cyan">Cyan</option>
+                                                <option value="white">White</option>
+                                                <option value="yellow">Yellow</option>
+                                            </select>
+                                        </div>
+                                        <div class="field-label">DIMENSIONS</div>
+                                        <div class="slider-row">
+                                            <label for="cSize">Outer Size</label>
+                                            <input id="cSize" type="range" min="2" max="50" step="1" value="10">
+                                            <output for="cSize" data-out="cSize">10</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="cStroke">Stroke Width</label>
+                                            <input id="cStroke" type="range" min="1" max="5" step="1" value="2">
+                                            <output for="cStroke" data-out="cStroke">2</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="cGap">Center Gap</label>
+                                            <input id="cGap" type="range" min="0" max="20" step="1" value="3">
+                                            <output for="cGap" data-out="cGap">3</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="cOpacity">Opacity %</label>
+                                            <input id="cOpacity" type="range" min="10" max="100" step="1" value="100">
+                                            <output for="cOpacity" data-out="cOpacity">100</output>
+                                        </div>
+                                        <div class="check-row">
+                                            <label class="check"><input type="checkbox" id="cDot" checked><span>Center Dot</span></label>
+                                            <label class="check"><input type="checkbox" id="cOutline" checked><span>Outline</span></label>
+                                        </div>
+                                    </div>
+                                    <div class="stack">
+                                        <div class="card">
+                                            <h4 class="card-title">ADS Behaviour</h4>
+                                            <div class="switch-row no-border">
+                                                <div><strong>Hide on ADS (Right Click)</strong><small>Crosshair hides while holding Right Click.</small></div>
+                                                <button class="switch" role="switch" aria-checked="false" data-switch="hideAds" aria-label="Hide on ADS"></button>
+                                            </div>
+                                        </div>
+                                        <div class="card">
+                                            <h4 class="card-title">FOV Circle</h4>
+                                            <div class="switch-row">
+                                                <div><strong>Show FOV Ring</strong><small>A ring around the crosshair marks the field of view.</small></div>
+                                                <button class="switch" role="switch" aria-checked="false" data-switch="fov" aria-label="Show FOV ring"></button>
+                                            </div>
+                                            <div class="slider-row">
+                                                <label for="cFovSize">Ring Size</label>
+                                                <input id="cFovSize" type="range" min="40" max="500" step="10" value="160">
+                                                <output for="cFovSize" data-out="cFovSize">160</output>
+                                            </div>
+                                        </div>
+                                        <div class="card">
+                                            <h4 class="card-title">Tip</h4>
+                                            <p class="hint no-margin">Enable "Hide on ADS" if your gun has a scope with its own dot. Your view stays clean when aiming.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- CALIBRATION -->
+                            <section class="app-page" data-page="calibration" role="tabpanel">
+                                <header class="page-head">
+                                    <h3>Calibration</h3>
+                                    <p>Dynamic recoil tuning and stance detection settings.</p>
+                                </header>
+                                <div class="app-cols">
+                                    <div class="card">
+                                        <h4 class="card-title">Stance Detection</h4>
+                                        <div class="switch-row">
+                                            <div><strong>Enable Calibration</strong><small>Use the crouch multiplier and global multiplier.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="calibEnabled" aria-label="Enable calibration"></button>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="calCrouch">Crouch Multiplier</label>
+                                            <input id="calCrouch" type="range" min="0.10" max="1.00" step="0.01" value="0.80">
+                                            <output for="calCrouch" data-out="calCrouch">0.80</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="calStep">Step Increment</label>
+                                            <input id="calStep" type="range" min="0.01" max="0.50" step="0.01" value="0.05">
+                                            <output for="calStep" data-out="calStep">0.05</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="calGlobal">Global Multiplier</label>
+                                            <input id="calGlobal" type="range" min="0.50" max="2.00" step="0.01" value="1.00">
+                                            <output for="calGlobal" data-out="calGlobal">1.00</output>
+                                        </div>
+                                        <p class="hint">Increment keys raise or lower the vertical pull in game by the step value.</p>
+                                    </div>
+                                    <div class="stack">
+                                        <div class="card">
+                                            <h4 class="card-title">Live Values</h4>
+                                            <dl class="live-values">
+                                                <div><dt>Effective pull</dt><dd id="livePull">1.20</dd></div>
+                                                <div><dt>When crouched</dt><dd id="liveCrouch">0.96</dd></div>
+                                                <div><dt>Next increment up</dt><dd id="liveUp">1.25</dd></div>
+                                            </dl>
+                                        </div>
+                                        <div class="card">
+                                            <h4 class="card-title">Master Sensitivity</h4>
+                                            <div class="switch-row no-border">
+                                                <div><strong>HUD Feedback</strong><small>Show a short note in game when the pull changes.</small></div>
+                                                <button class="switch on" role="switch" aria-checked="true" data-switch="calibHud" aria-label="HUD feedback"></button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- STATS OVERLAY -->
+                            <section class="app-page" data-page="stats" role="tabpanel">
+                                <header class="page-head">
+                                    <h3>Stats Overlay</h3>
+                                    <p>Live engine readout drawn over your game: vertical pull, horizontal pull, delay and state.</p>
+                                </header>
+                                <div class="app-cols">
+                                    <div class="card">
+                                        <h4 class="card-title">Overlay Settings</h4>
+                                        <div class="switch-row">
+                                            <div><strong>Enable Stats Overlay</strong><small>Draw the readout in the preview.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="statsEnabled" aria-label="Enable stats overlay"></button>
+                                        </div>
+                                        <div class="select-row">
+                                            <label for="stColor">Color</label>
+                                            <select id="stColor">
+                                                <option value="white">White</option>
+                                                <option value="red" selected>Red</option>
+                                                <option value="green">Green</option>
+                                                <option value="blue">Blue</option>
+                                                <option value="yellow">Yellow</option>
+                                                <option value="cyan">Cyan</option>
+                                                <option value="magenta">Magenta</option>
+                                            </select>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="stSize">Text Size</label>
+                                            <input id="stSize" type="range" min="8" max="32" step="1" value="12">
+                                            <output for="stSize" data-out="stSize">12</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="stX">X Position %</label>
+                                            <input id="stX" type="range" min="0" max="90" step="1" value="6">
+                                            <output for="stX" data-out="stX">6</output>
+                                        </div>
+                                        <div class="slider-row">
+                                            <label for="stY">Y Position %</label>
+                                            <input id="stY" type="range" min="0" max="90" step="1" value="80">
+                                            <output for="stY" data-out="stY">80</output>
+                                        </div>
+                                    </div>
+                                    <div class="stack">
+                                        <div class="card">
+                                            <h4 class="card-title">What the overlay shows</h4>
+                                            <p class="hint no-margin">The readout shows vertical pull, horizontal pull, cycle delay and the engine state. It updates while you fire, so you can check your pull values without leaving the game.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- SETTINGS -->
+                            <section class="app-page" data-page="settings" role="tabpanel">
+                                <header class="page-head">
+                                    <h3>Settings</h3>
+                                    <p>App behavior, overlay rendering and engine performance.</p>
+                                </header>
+                                <div class="app-cols">
+                                    <div class="card">
+                                        <h4 class="card-title">System Integration</h4>
+                                        <div class="switch-row">
+                                            <div><strong>Run on Windows Startup</strong><small>Launch GHOSTWing when you log in.</small></div>
+                                            <button class="switch" role="switch" aria-checked="false" data-switch="startup" aria-label="Run on Windows startup"></button>
+                                        </div>
+                                        <div class="switch-row">
+                                            <div><strong>Minimize to Tray</strong><small>Closing the window moves it to the tray.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="minTray" aria-label="Minimize to tray"></button>
+                                        </div>
+                                        <div class="switch-row">
+                                            <div><strong>Start Minimized</strong><small>Always start the app in the system tray.</small></div>
+                                            <button class="switch" role="switch" aria-checked="false" data-switch="startMin" aria-label="Start minimized"></button>
+                                        </div>
+                                        <div class="switch-row no-border">
+                                            <div><strong>Pause Recoil on Menus</strong><small>Stop pulling when the mouse pointer is visible.</small></div>
+                                            <button class="switch on" role="switch" aria-checked="true" data-switch="pauseMenus" aria-label="Pause recoil on menus"></button>
+                                        </div>
+                                    </div>
+                                    <div class="stack">
+                                        <div class="card">
+                                            <h4 class="card-title">Performance and Engine</h4>
+                                            <div class="select-row">
+                                                <label for="setPriority">Process Priority</label>
+                                                <select id="setPriority">
+                                                    <option value="Normal">Normal</option>
+                                                    <option value="Above Normal">Above Normal</option>
+                                                    <option value="High" selected>High</option>
+                                                    <option value="Realtime">Realtime (Not Recommended)</option>
+                                                </select>
+                                            </div>
+                                            <div class="slider-row">
+                                                <label for="setOpacity">App Opacity %</label>
+                                                <input id="setOpacity" type="range" min="20" max="100" step="5" value="100">
+                                                <output for="setOpacity" data-out="setOpacity">100</output>
+                                            </div>
+                                            <p class="hint">High priority keeps input lag low. App opacity changes the preview in this demo.</p>
+                                        </div>
+                                        <div class="card about-card">
+                                            <img src="assets/logo.png" alt="" width="40" height="40">
+                                            <strong>GHOSTWing</strong>
+                                            <span class="about-ver">Version <span id="appAboutVersion">1.2.0</span></span>
+                                            <small>Produced by GHOST-404</small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                    <div class="app-statusbar">
+                        <span class="status-left"><span class="status-dot" id="appStatusDot"></span><span id="appStatus">Engine ready</span></span>
+                        <span class="status-right" data-footer-text>Make Your Games Borderless Window Otherwise App may not work.</span>
+                    </div>
+                </div>
+                <p class="demo-note">Demo only. Nothing here changes your system or your game.</p>
+            </div>
+        </section>
+
+        <!-- ============ FIRING RANGE ============ -->
+        <section id="range" class="section">
+            <div class="wrap">
+                <div class="section-head">
+                    <span class="eyebrow">Live firing range</span>
+                    <h2>Test the pull on a virtual <span class="accent">M416</span></h2>
+                    <p>Move the mouse over the range to aim. Hold Left Mouse to fire. Engine ON makes your pull values fight the recoil. Engine OFF shows the raw recoil and the hole pattern on the wall.</p>
+                </div>
+                <div class="range-layout">
+                    <div class="card range-stage">
+                        <div class="range-top">
+                            <span class="range-title">FIRING RANGE · M416 · 700 RPM</span>
+                            <span class="badge" data-engine-badge>Offline</span>
+                        </div>
+                        <canvas id="rangeCanvas" class="range-canvas" width="960" height="540" aria-label="First person firing range"></canvas>
+                        <div class="range-readout">
+                            <span>Shots <strong id="rangeShots">0</strong></span>
+                            <span>Aim offset <strong id="rangeOffset">0 px</strong></span>
+                            <span>Last hit <strong id="rangeLast">—</strong></span>
+                        </div>
+                        <div class="range-actions">
+                            <button class="btn btn-primary" id="rangeEngineToggle">
+                                <svg class="icon" id="rangeEngineIcon"><use href="#i-play"/></svg><span id="rangeEngineLabel">Start engine</span>
+                            </button>
+                            <button class="btn btn-ghost" id="rangeReset">Reset wall</button>
+                        </div>
+                        <p class="preview-foot">Move the mouse to aim. Click the range to lock the mouse, and press Esc to release it. Hold Left Mouse to fire.</p>
+                    </div>
+                    <aside class="card range-panel">
+                        <h4 class="card-title">Quick controls</h4>
+                        <div class="slider-row">
+                            <label for="rVertical">Vertical Pull</label>
+                            <input id="rVertical" type="range" min="0" max="5" step="0.01" value="1.20">
+                            <output for="rVertical" data-out="vertical">1.20</output>
+                        </div>
+                        <div class="slider-row">
+                            <label for="rHorizontal">Horizontal Pull</label>
+                            <input id="rHorizontal" type="range" min="-2" max="2" step="0.01" value="0.40">
+                            <output for="rHorizontal" data-out="horizontal">0.40</output>
+                        </div>
+                        <div class="slider-row">
+                            <label for="rDelay">Cycle Delay</label>
+                            <input id="rDelay" type="range" min="1" max="50" step="1" value="8">
+                            <output for="rDelay" data-out="delay">8</output>
+                        </div>
+                        <div class="switch-row">
+                            <div><strong>Recoil engine</strong><small>Pull runs while you fire.</small></div>
+                            <button class="switch" role="switch" aria-checked="false" id="rangeEngineSwitch" aria-label="Recoil engine"></button>
+                        </div>
+                        <dl class="live-values range-values">
+                            <div><dt>Your pull</dt><dd id="rangePullRate">105 px/s</dd></div>
+                            <div><dt>M416 climb</dt><dd>100 px/s</dd></div>
+                            <div><dt>Net drift</dt><dd id="rangeNetRate">+5 px/s</dd></div>
+                        </dl>
+                        <p class="hint">Match your pull to the M416 climb to hold the aim. Small delay gives more pull each second. The global multiplier and presets above change this test too.</p>
+                    </aside>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ DOWNLOAD ============ -->
+        <section id="download" class="section">
+            <div class="wrap">
+                <div class="section-head">
+                    <span class="eyebrow">Download</span>
+                    <h2>Get the latest <span class="accent">GHOSTWing</span></h2>
+                    <p>The download button always points to the latest GitHub release. The version and file size load live from GitHub.</p>
+                </div>
+                <div class="download-grid">
+                    <div class="card download-card">
+                        <div class="download-head">
+                            <img src="assets/logo.png" alt="" width="42" height="42">
+                            <div>
+                                <h3>GHOSTWing <span data-version>v1.2.0</span></h3>
+                                <p><span data-size>~0.4 MB portable exe</span> · Windows 10 / 11 · 64-bit</p>
+                            </div>
+                        </div>
+                        <a class="btn btn-primary btn-lg btn-block" data-download href="https://github.com/punisher-303/GHOSTWing/releases/latest" target="_blank" rel="noopener">
+                            <svg class="icon"><use href="#i-download"/></svg><span data-download-label>Download for Windows</span>
+                        </a>
+                        <a class="btn btn-ghost btn-block" href="https://github.com/punisher-303/GHOSTWing/releases" target="_blank" rel="noopener">All releases on GitHub</a>
+                        <p class="hint no-margin">The exe is portable. Put it in any folder and run it. Settings are saved in <code>%APPDATA%\GHOSTWing</code>.</p>
+                    </div>
+                    <div class="stack">
+                        <div class="card">
+                            <h4 class="card-title">Get started</h4>
+                            <ol class="steps">
+                                <li><strong>Download</strong> <code>GHOSTWing.exe</code> from the release.</li>
+                                <li><strong>Run as administrator.</strong> The app needs it for global hotkeys and input.</li>
+                                <li><strong>Set your pull.</strong> Move the Vertical Pull and Horizontal Pull sliders until the pull matches your weapon recoil.</li>
+                                <li><strong>Set the cycle delay.</strong> 5–7 ms is common for modern shooters.</li>
+                                <li><strong>Save a preset.</strong> Enter a weapon name, set a toggle key and click Save / Update.</li>
+                                <li><strong>Start the engine.</strong> Use the global toggle key in game.</li>
+                            </ol>
+                        </div>
+                        <div class="card">
+                            <h4 class="card-title">Requirements and tips</h4>
+                            <ul class="tick-list">
+                                <li>Windows 10 or Windows 11, 64-bit</li>
+                                <li>.NET 10 Desktop Runtime</li>
+                                <li>Set your game to borderless window mode</li>
+                                <li>Do not run another app in fullscreen in the background, including GHOSTWing</li>
+                                <li>Administrator rights for the app</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ CHANGELOG ============ -->
+        <section id="changelog" class="section alt">
+            <div class="wrap">
+                <div class="section-head">
+                    <span class="eyebrow">Changelog</span>
+                    <h2>What is new in <span class="accent" data-version>v1.2.0</span></h2>
+                    <p>These notes come from the latest GitHub release, so they always match the build you download.</p>
+                </div>
+                <article class="card release-card">
+                    <header class="release-head">
+                        <h3>GHOSTWing <span data-version>v1.2.0</span></h3>
+                        <span id="releaseMeta">Latest release</span>
+                    </header>
+                    <div class="release-notes" id="releaseNotes">
+                        <p>Loading release notes from GitHub...</p>
+                    </div>
+                    <a class="btn btn-ghost" href="https://github.com/punisher-303/GHOSTWing/releases" target="_blank" rel="noopener">Open all releases on GitHub</a>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <!-- ============ FOOTER ============ -->
+    <footer class="site-footer">
+        <div class="wrap footer-grid">
+            <div class="footer-brand">
+                <div class="brand">
+                    <img src="assets/logo.png" alt="" width="24" height="24">
+                    <span>GHOSTWing</span>
+                    <span class="ver-pill" data-version>v1.2.0</span>
+                </div>
+                <p>Low-latency anti-recoil controller for Windows. Built with C# and WPF on .NET 10. Portable, clean and honest about what it does.</p>
+            </div>
+            <div class="footer-col">
+                <h5>Product</h5>
+                <a href="#features">Features</a>
+                <a href="#preview">Interface</a>
+                <a href="#range">Range</a>
+                <a href="#download">Download</a>
+                <a href="#changelog">Changelog</a>
+            </div>
+            <div class="footer-col">
+                <h5>Project</h5>
+                <a href="https://github.com/punisher-303/GHOSTWing" target="_blank" rel="noopener">GitHub repository</a>
+                <a href="https://github.com/punisher-303/GHOSTWing/releases" target="_blank" rel="noopener">Releases</a>
+                <a href="https://github.com/punisher-303/GHOSTWing/blob/main/README.md" target="_blank" rel="noopener">Read me</a>
+                <a href="https://instagram.com/appuz.404" target="_blank" rel="noopener">Developer</a>
+            </div>
+        </div>
+        <div class="wrap disclaimer">
+            <p>GHOSTWing is a mouse automation utility. It does not read game memory, change game files or inject code. Using input automation can break the terms of service of some games. Use it at your own risk. Provided "as is".</p>
+            <p>© <span id="year">2026</span> GHOSTWing · Produced by GHOST-404</p>
+        </div>
+        <div class="footer-bar">
+            <p class="wrap" data-footer-text>Make Your Games Borderless Window Otherwise App may not work. Do not run any app in Full Screen background, including GHOSTWing.</p>
+        </div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite">
+        <svg class="icon"><use href="#i-check"/></svg><span id="toastText"></span>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
