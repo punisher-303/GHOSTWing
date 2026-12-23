@@ -237,7 +237,12 @@
             { name: 'AKM', vertical: 1.45, horizontal: 0.55, delay: 7 },
             { name: 'M416', vertical: 0.95, horizontal: 0.25, delay: 6 }
         ],
-        activePreset: 'M762'
+        activePreset: 'M762',
+        range: {
+            aimX: 0, aimY: 0, holes: [], tracers: [], shots: 0, burst: 0,
+            fireTimer: 0, engineTimer: 0, muzzle: 0, last: null,
+            leftHeld: false, rightHeld: false, wasFiring: false
+        }
     };
 
     /* ============ TABS ============ */
@@ -303,40 +308,69 @@
         });
     });
 
-    /* ============ SLIDERS AND FIELDS ============ */
-    function bindRange(id, outKey, apply, format) {
-        const input = $('#' + id);
-        if (!input) return;
-        const out = $(`[data-out="${outKey}"]`);
-        const show = () => {
-            apply(parseFloat(input.value));
-            if (out) out.textContent = format ? format(parseFloat(input.value)) : input.value;
-        };
-        input.addEventListener('input', show);
-    }
-
+    /* ============ SLIDERS AND FIELDS (linked across page) ============ */
     const f2 = (v) => v.toFixed(2);
     const f0 = (v) => String(Math.round(v));
+    const rangeLinks = {};
 
-    bindRange('sVertical', 'vertical', (v) => { state.vertical = v; updateCalib(); }, f2);
-    bindRange('sHorizontal', 'horizontal', (v) => { state.horizontal = v; }, f2);
-    bindRange('sDelay', 'delay', (v) => { state.delay = v; }, f0);
+    function syncOut(key) {
+        const link = rangeLinks[key];
+        if (!link) return;
+        $$(`[data-out="${key}"]`).forEach((o) => {
+            o.textContent = link.format ? link.format(link.value) : String(link.value);
+        });
+    }
 
-    bindRange('cSize', 'cSize', (v) => { state.crosshair.size = v; }, f0);
-    bindRange('cStroke', 'cStroke', (v) => { state.crosshair.stroke = v; }, f0);
-    bindRange('cGap', 'cGap', (v) => { state.crosshair.gap = v; }, f0);
-    bindRange('cOpacity', 'cOpacity', (v) => { state.crosshair.opacity = v; }, f0);
-    bindRange('cFovSize', 'cFovSize', (v) => { state.crosshair.fovSize = v; }, f0);
+    function setRange(key, value) {
+        const link = rangeLinks[key];
+        if (!link) return;
+        link.value = value;
+        link.inputs.forEach((i) => { i.value = String(value); });
+        syncOut(key);
+    }
 
-    bindRange('calCrouch', 'calCrouch', (v) => { state.calib.crouch = v; updateCalib(); }, f2);
-    bindRange('calStep', 'calStep', (v) => { state.calib.step = v; updateCalib(); }, f2);
-    bindRange('calGlobal', 'calGlobal', (v) => { state.calib.global = v; updateCalib(); }, f2);
+    function linkRange(id, key, apply, format) {
+        const input = $('#' + id);
+        if (!input) return;
+        if (!rangeLinks[key]) rangeLinks[key] = { inputs: [], value: parseFloat(input.value), apply: null, format: null };
+        const link = rangeLinks[key];
+        link.inputs.push(input);
+        if (apply) link.apply = apply;
+        if (format) link.format = format;
+        input.addEventListener('input', () => {
+            const v = parseFloat(input.value);
+            link.value = v;
+            link.inputs.forEach((i) => { if (i !== input) i.value = input.value; });
+            if (link.apply) link.apply(v);
+            syncOut(key);
+            updateRangeRates();
+        });
+        link.value = parseFloat(input.value);
+        syncOut(key);
+    }
 
-    bindRange('stSize', 'stSize', (v) => { state.stats.size = v; }, f0);
-    bindRange('stX', 'stX', (v) => { state.stats.x = v; }, f0);
-    bindRange('stY', 'stY', (v) => { state.stats.y = v; }, f0);
+    linkRange('sVertical', 'vertical', (v) => { state.vertical = v; updateCalib(); }, f2);
+    linkRange('sHorizontal', 'horizontal', (v) => { state.horizontal = v; }, f2);
+    linkRange('sDelay', 'delay', (v) => { state.delay = v; }, f0);
+    linkRange('rVertical', 'vertical');
+    linkRange('rHorizontal', 'horizontal');
+    linkRange('rDelay', 'delay');
 
-    bindRange('setOpacity', 'setOpacity', (v) => {
+    linkRange('cSize', 'cSize', (v) => { state.crosshair.size = v; }, f0);
+    linkRange('cStroke', 'cStroke', (v) => { state.crosshair.stroke = v; }, f0);
+    linkRange('cGap', 'cGap', (v) => { state.crosshair.gap = v; }, f0);
+    linkRange('cOpacity', 'cOpacity', (v) => { state.crosshair.opacity = v; }, f0);
+    linkRange('cFovSize', 'cFovSize', (v) => { state.crosshair.fovSize = v; }, f0);
+
+    linkRange('calCrouch', 'calCrouch', (v) => { state.calib.crouch = v; updateCalib(); }, f2);
+    linkRange('calStep', 'calStep', (v) => { state.calib.step = v; updateCalib(); }, f2);
+    linkRange('calGlobal', 'calGlobal', (v) => { state.calib.global = v; updateCalib(); }, f2);
+
+    linkRange('stSize', 'stSize', (v) => { state.stats.size = v; }, f0);
+    linkRange('stX', 'stX', (v) => { state.stats.x = v; }, f0);
+    linkRange('stY', 'stY', (v) => { state.stats.y = v; }, f0);
+
+    linkRange('setOpacity', 'setOpacity', (v) => {
         state.appOpacity = v / 100;
         $$('#preview .js-preview').forEach((c) => { c.style.opacity = String(state.appOpacity); });
     }, f0);
@@ -351,6 +385,8 @@
 
     bindRadio('activation', (v) => {
         state.mode = v;
+        const modeEl = $('#rangeMode');
+        if (modeEl) modeEl.textContent = v === 'rightLeft' ? 'Right + Left' : 'Left Only';
         toast(v === 'rightLeft' ? 'Mode: Right + Left' : 'Mode: Left Only');
     });
 
@@ -382,6 +418,7 @@
         if ($pull) $pull.textContent = pull.toFixed(2);
         if ($crouch) $crouch.textContent = crouched.toFixed(2);
         if ($up) $up.textContent = up.toFixed(2);
+        updateRangeRates();
     }
 
     /* ============ PRESETS ============ */
@@ -403,18 +440,10 @@
             </li>`).join('');
     }
 
-    function syncControl(id, value, outKey, format) {
-        const input = $('#' + id);
-        if (!input) return;
-        input.value = String(value);
-        const out = $(`[data-out="${outKey}"]`);
-        if (out) out.textContent = format ? format(parseFloat(input.value)) : input.value;
-    }
-
     function syncRecoilInputs() {
-        syncControl('sVertical', state.vertical, 'vertical', f2);
-        syncControl('sHorizontal', state.horizontal, 'horizontal', f2);
-        syncControl('sDelay', state.delay, 'delay', f0);
+        setRange('vertical', state.vertical);
+        setRange('horizontal', state.horizontal);
+        setRange('delay', state.delay);
         updateCalib();
     }
 
@@ -497,17 +526,32 @@
             appStatusDot.classList.toggle('on', state.engine);
             appStatusDot.classList.toggle('off', !state.engine);
         }
+        const rLabel = $('#rangeEngineLabel');
+        if (rLabel) rLabel.textContent = state.engine ? 'Stop engine' : 'Start engine';
+        const rIcon = $('#rangeEngineIcon');
+        if (rIcon) rIcon.setAttribute('href', state.engine ? '#i-stop' : '#i-play');
+        const rSwitch = $('#rangeEngineSwitch');
+        if (rSwitch) {
+            rSwitch.classList.toggle('on', state.engine);
+            rSwitch.setAttribute('aria-checked', String(state.engine));
+        }
     }
 
-    if (engineBtn) {
-        engineBtn.addEventListener('click', () => {
-            state.engine = !state.engine;
-            recoil.path = [];
-            recoil.timer = 0;
-            syncEngine();
-            toast(state.engine ? 'Engine on' : 'Engine off');
-        });
+    function setEngine(on) {
+        state.engine = on;
+        recoil.path = [];
+        recoil.timer = 0;
+        syncEngine();
+        toast(on ? 'Engine on' : 'Engine off');
     }
+
+    if (engineBtn) engineBtn.addEventListener('click', () => setEngine(!state.engine));
+    const rangeEngineBtn = $('#rangeEngineToggle');
+    if (rangeEngineBtn) rangeEngineBtn.addEventListener('click', () => setEngine(!state.engine));
+    const rangeEngineSwitch = $('#rangeEngineSwitch');
+    if (rangeEngineSwitch) rangeEngineSwitch.addEventListener('click', () => setEngine(!state.engine));
+    const rangeResetBtn = $('#rangeReset');
+    if (rangeResetBtn) rangeResetBtn.addEventListener('click', () => resetRange());
 
     /* ============ ADS HOLD (Right Click on demo canvas) ============ */
     const demoCanvas = $('#demoCanvas');
@@ -686,6 +730,325 @@
         }
     }
 
+    /* ============ FIRING RANGE (virtual M416) ============ */
+    const rangeCanvas = $('#rangeCanvas');
+    const RANGE = {
+        gainV: 0.70,
+        gainH: 0.35,
+        shotMs: 86,
+        climb: 8.6,
+        minX: -440, maxX: 440, minY: -222, maxY: 150,
+        muzzle: { x: 156, y: 78 },
+        pattern: [0.6, -0.5, 1.0, -0.9, 1.4, 0.8, -1.2, 1.6, 0.7, -1.3, 1.0, 1.5, -0.8, 0.5, -1.1, 0.9]
+    };
+    let rangeUiTimer = 0;
+
+    function resetRange() {
+        const r = state.range;
+        r.holes = [];
+        r.tracers = [];
+        r.shots = 0;
+        r.aimX = 0;
+        r.aimY = 0;
+        r.burst = 0;
+        r.fireTimer = 0;
+        r.engineTimer = 0;
+        r.muzzle = 0;
+        r.last = null;
+        const sc = $('#rangeShots'); if (sc) sc.textContent = '0';
+        const of = $('#rangeOffset'); if (of) of.textContent = '0 px';
+        const ls = $('#rangeLast'); if (ls) ls.textContent = '\u2014';
+        toast('Wall reset');
+    }
+
+    function updateRangeRates() {
+        const pullEl = $('#rangePullRate');
+        const netEl = $('#rangeNetRate');
+        if (!pullEl && !netEl) return;
+        const global = state.calib.enabled ? state.calib.global : 1;
+        const pullRate = (1000 / state.delay) * state.vertical * RANGE.gainV * global;
+        const climbRate = (1000 / RANGE.shotMs) * RANGE.climb;
+        if (pullEl) pullEl.textContent = Math.round(pullRate) + ' px/s';
+        if (netEl) {
+            const diff = pullRate - climbRate;
+            const word = Math.abs(diff) < 12 ? 'held' : (diff > 0 ? 'pulls down' : 'climbs up');
+            netEl.textContent = (diff >= 0 ? '+' : '') + Math.round(diff) + ' px/s (' + word + ')';
+        }
+    }
+
+    function fireShot(now) {
+        const r = state.range;
+        const idx = r.burst % RANGE.pattern.length;
+        r.burst++;
+        // M416 style recoil: strong climb up plus small side to side sway
+        const kickY = RANGE.climb + (Math.random() * 2.6 - 0.8);
+        const kickX = RANGE.pattern[idx] * 2.2 + (Math.random() * 2 - 1) * 1.1;
+        r.aimY -= kickY;
+        r.aimX += kickX;
+
+        const hitX = clamp(r.aimX + (Math.random() * 2 - 1) * 1.6, RANGE.minX, RANGE.maxX);
+        const hitY = clamp(r.aimY + (Math.random() * 2 - 1) * 1.6, RANGE.minY, RANGE.maxY);
+        r.holes.push({ x: hitX, y: hitY });
+        if (r.holes.length > 220) r.holes.shift();
+        r.tracers.push({ x: hitX, y: hitY, t: now });
+        r.muzzle = 55;
+        r.shots++;
+        const dist = Math.hypot(hitX, hitY);
+        r.last = { x: hitX, y: hitY, dist };
+        const sc = $('#rangeShots'); if (sc) sc.textContent = String(r.shots);
+        const ls = $('#rangeLast'); if (ls) ls.textContent = Math.round(dist) + ' px from center';
+    }
+
+    function updateRange(dt, now) {
+        const r = state.range;
+        const fireHeld = r.leftHeld && (state.mode === 'leftOnly' || r.rightHeld);
+
+        if (fireHeld) {
+            if (!r.wasFiring) r.fireTimer = RANGE.shotMs;
+            r.fireTimer += dt;
+            let guard = 0;
+            while (r.fireTimer >= RANGE.shotMs && guard < 4) {
+                r.fireTimer -= RANGE.shotMs;
+                guard++;
+                fireShot(now);
+            }
+        } else {
+            r.fireTimer = 0;
+            if (r.wasFiring) r.burst = 0;
+        }
+        r.wasFiring = fireHeld;
+
+        // Engine pull runs while you fire, one step each cycle delay tick
+        if (state.engine && fireHeld) {
+            const global = state.calib.enabled ? state.calib.global : 1;
+            r.engineTimer += dt;
+            let ticks = 0;
+            while (r.engineTimer >= state.delay && ticks < 400) {
+                r.engineTimer -= state.delay;
+                ticks++;
+            }
+            if (ticks > 0) {
+                r.aimY += ticks * state.vertical * RANGE.gainV * global;
+                r.aimX += ticks * state.horizontal * RANGE.gainH * global;
+            }
+        } else {
+            r.engineTimer = 0;
+        }
+
+        r.aimX = clamp(r.aimX, RANGE.minX, RANGE.maxX);
+        r.aimY = clamp(r.aimY, RANGE.minY, RANGE.maxY);
+
+        if (r.tracers.length) r.tracers = r.tracers.filter((t) => now - t.t < 90);
+        if (r.muzzle > 0) r.muzzle = Math.max(0, r.muzzle - dt);
+
+        rangeUiTimer += dt;
+        if (rangeUiTimer >= 120) {
+            rangeUiTimer = 0;
+            const of = $('#rangeOffset');
+            if (of) of.textContent = Math.round(Math.hypot(r.aimX, r.aimY)) + ' px';
+        }
+    }
+
+    function drawRange(now) {
+        if (!rangeCanvas) return;
+        const { w, h, dpr } = fitCanvas(rangeCanvas);
+        const ctx = rangeCanvas.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform((dpr * w) / 960, 0, 0, (dpr * h) / 540, 0, 0);
+        const r = state.range;
+
+        // Wall
+        ctx.fillStyle = '#202024';
+        ctx.fillRect(0, 0, 960, 540);
+        ctx.strokeStyle = '#28282D';
+        ctx.lineWidth = 1.2;
+        for (let x = 0; x <= 960; x += 120) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 432); ctx.stroke(); }
+        for (let y = 0; y <= 432; y += 108) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(960, y); ctx.stroke(); }
+
+        // Floor
+        ctx.fillStyle = '#17171A';
+        ctx.fillRect(0, 432, 960, 108);
+        ctx.strokeStyle = '#2B2B30';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, 432); ctx.lineTo(960, 432); ctx.stroke();
+        const tFloor = (432 - 300) / (540 - 300);
+        for (let x = -720; x <= 1680; x += 150) {
+            ctx.beginPath();
+            ctx.moveTo(480 + (x - 480) * tFloor, 432);
+            ctx.lineTo(x, 540);
+            ctx.stroke();
+        }
+
+        // Target board
+        const boardR = 152;
+        ctx.fillStyle = '#E9E1CF';
+        ctx.beginPath(); ctx.arc(480, 270, boardR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#A99C86';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(480, 270, boardR - 2, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 2;
+        [120, 90, 60, 30].forEach((rr, i) => {
+            ctx.strokeStyle = i % 2 === 0 ? '#8E8574' : '#A99C86';
+            ctx.beginPath(); ctx.arc(480, 270, rr, 0, Math.PI * 2); ctx.stroke();
+        });
+        ctx.fillStyle = '#C43A31';
+        ctx.beginPath(); ctx.arc(480, 270, 15, 0, Math.PI * 2); ctx.fill();
+
+        // Bullet holes (the hit pattern stays on the wall)
+        for (const hole of r.holes) {
+            const hx = 480 + hole.x;
+            const hy = 270 + hole.y;
+            ctx.fillStyle = '#17171A';
+            ctx.beginPath(); ctx.arc(hx, hy, 4.8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#050506';
+            ctx.beginPath(); ctx.arc(hx, hy, 2.5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(240,236,229,0.28)';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath(); ctx.arc(hx, hy, 5.6, Math.PI, Math.PI * 1.5); ctx.stroke();
+        }
+
+        // Tracers from the muzzle to each hit
+        const mx = 480 + RANGE.muzzle.x + r.aimX * 0.05;
+        const my = 270 + RANGE.muzzle.y + r.aimY * 0.05;
+        for (const tr of r.tracers) {
+            const life = clamp(1 - (now - tr.t) / 90, 0, 1);
+            ctx.strokeStyle = 'rgba(243,227,179,' + (life * 0.9).toFixed(2) + ')';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(480 + tr.x, 270 + tr.y);
+            ctx.stroke();
+        }
+
+        // First person rifle
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(Math.atan2(RANGE.muzzle.y, RANGE.muzzle.x));
+        const part = (fill, x, y, pw, ph) => {
+            ctx.fillStyle = fill;
+            ctx.fillRect(x, y, pw, ph);
+            ctx.strokeStyle = '#141417';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(x, y, pw, ph);
+        };
+        part('#26262B', 0, -4, 74, 8);
+        ctx.fillStyle = '#3D3D45';
+        ctx.fillRect(0, -4, 74, 1.6);
+        part('#2D2D33', 70, -13, 94, 26);
+        ctx.strokeStyle = '#1B1B1F';
+        ctx.lineWidth = 2;
+        for (let x = 80; x < 158; x += 11) {
+            ctx.beginPath();
+            ctx.moveTo(x, -12);
+            ctx.lineTo(x, 12);
+            ctx.stroke();
+        }
+        part('#2A2A30', 64, -18, 9, 12);
+        part('#28282D', 162, -16, 112, 36);
+        part('#34343B', 168, -20, 98, 5);
+        ctx.fillStyle = '#32323A';
+        ctx.strokeStyle = '#141417';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(176, 20); ctx.lineTo(224, 20); ctx.lineTo(240, 86); ctx.lineTo(198, 92);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2B2B31';
+        ctx.beginPath();
+        ctx.moveTo(244, 20); ctx.lineTo(278, 20); ctx.lineTo(300, 80); ctx.lineTo(268, 86);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        part('#25252A', 278, -12, 150, 30);
+        if (r.muzzle > 0) {
+            const a = clamp(r.muzzle / 55, 0, 1);
+            ctx.fillStyle = 'rgba(250,204,21,' + (0.9 * a).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.moveTo(2, -9); ctx.lineTo(-34, -2); ctx.lineTo(-14, 0); ctx.lineTo(-38, 6); ctx.lineTo(2, 9); ctx.lineTo(10, 0);
+            ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+
+        // FOV ring around the screen center
+        const ch = state.crosshair;
+        if (ch.fov) {
+            const fr = Math.min((ch.fovSize / 1080) * 960 * 1.7, 960 * 0.46);
+            ctx.globalAlpha = 0.7;
+            ctx.strokeStyle = 'rgba(240,236,229,0.55)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(480, 270, fr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
+
+        // Crosshair follows the aim point
+        const adsNow = state.ads || r.rightHeld;
+        if (ch.enabled && !(ch.hideOnAds && adsNow)) {
+            ctx.globalAlpha = clamp(ch.opacity / 100, 0.1, 1);
+            drawCrosshair(ctx, 480 + r.aimX, 270 + r.aimY, 3, ch);
+            ctx.globalAlpha = 1;
+        }
+
+        // Stats overlay
+        if (state.stats.enabled) {
+            const st = state.stats;
+            const size = Math.max(18, st.size * 2.2);
+            const col = COLORS[st.color] || COLORS.red;
+            ctx.globalAlpha = 0.92;
+            ctx.fillStyle = col;
+            ctx.font = '600 ' + size + 'px Inter, sans-serif';
+            ctx.textBaseline = 'top';
+            const x = (st.x / 100) * 960;
+            const y = (st.y / 100) * 540;
+            const eff = state.vertical * (state.calib.enabled ? state.calib.global : 1);
+            ctx.fillText('PULL  V ' + eff.toFixed(2) + '  H ' + state.horizontal.toFixed(2), x, y);
+            ctx.fillText('DELAY ' + Math.round(state.delay) + ' ms  ENGINE ' + (state.engine ? 'ON' : 'OFF'), x, y + size * 1.35);
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    if (rangeCanvas) {
+        rangeCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+        rangeCanvas.addEventListener('pointerdown', (e) => {
+            if (e.button === 0) {
+                state.range.leftHeld = true;
+                if (document.pointerLockElement !== rangeCanvas && rangeCanvas.requestPointerLock) {
+                    try {
+                        const p = rangeCanvas.requestPointerLock();
+                        if (p && p.catch) p.catch(() => { /* mouse lock not needed */ });
+                    } catch (err) { /* ignore */ }
+                }
+            } else if (e.button === 2) {
+                state.range.rightHeld = true;
+            }
+        });
+        rangeCanvas.addEventListener('pointermove', (e) => {
+            const dx = e.movementX || 0;
+            const dy = e.movementY || 0;
+            state.range.aimX = clamp(state.range.aimX + dx * 0.55, RANGE.minX, RANGE.maxX);
+            state.range.aimY = clamp(state.range.aimY + dy * 0.55, RANGE.minY, RANGE.maxY);
+        });
+        rangeCanvas.addEventListener('pointerleave', () => {
+            if (document.pointerLockElement !== rangeCanvas) {
+                state.range.leftHeld = false;
+                state.range.rightHeld = false;
+            }
+        });
+    }
+
+    window.addEventListener('pointerup', (e) => {
+        if (e.button === 0) state.range.leftHeld = false;
+        if (e.button === 2) state.range.rightHeld = false;
+    });
+    window.addEventListener('blur', () => {
+        state.range.leftHeld = false;
+        state.range.rightHeld = false;
+    });
+    document.addEventListener('pointerlockchange', () => {
+        if (document.pointerLockElement !== rangeCanvas) {
+            state.range.leftHeld = false;
+            state.range.rightHeld = false;
+        }
+    });
+
     function tick(now) {
         const dt = Math.min(100, now - recoil.last);
         recoil.last = now;
@@ -711,6 +1074,8 @@
         }
 
         for (const c of canvases) drawPreview(c, now);
+        updateRange(dt, now);
+        drawRange(now);
         requestAnimationFrame(tick);
     }
 

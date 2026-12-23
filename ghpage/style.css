@@ -1155,6 +1155,82 @@ input[type="text"]:focus {
     margin-top: 14px;
 }
 
+/* ============ FIRING RANGE ============ */
+.range-layout {
+    display: grid;
+    grid-template-columns: 1fr 290px;
+    gap: 16px;
+    align-items: start;
+}
+
+.range-stage {
+    padding: 14px;
+}
+
+.range-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 2px 10px;
+}
+
+.range-title {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+}
+
+.range-canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: #202024;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.range-readout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    padding: 10px 2px 2px;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.range-readout strong {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.range-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.range-panel .switch-row {
+    margin: 4px 0 12px;
+    padding-top: 12px;
+}
+
+.range-values {
+    margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+    .range-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* ============ DOWNLOAD ============ */
 .download-grid {
     display: grid;
