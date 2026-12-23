@@ -240,7 +240,7 @@
         activePreset: 'M762',
         range: {
             aimX: 0, aimY: 0, holes: [], tracers: [], shots: 0, burst: 0,
-            fireTimer: 0, engineTimer: 0, muzzle: 0, last: null,
+            fireTimer: 0, engineTimer: 0, muzzle: 0, last: null, kick: 0,
             leftHeld: false, rightHeld: false, wasFiring: false
         }
     };
@@ -385,8 +385,6 @@
 
     bindRadio('activation', (v) => {
         state.mode = v;
-        const modeEl = $('#rangeMode');
-        if (modeEl) modeEl.textContent = v === 'rightLeft' ? 'Right + Left' : 'Left Only';
         toast(v === 'rightLeft' ? 'Mode: Right + Left' : 'Mode: Left Only');
     });
 
@@ -737,7 +735,7 @@
         gainH: 0.35,
         shotMs: 86,
         climb: 8.6,
-        minX: -440, maxX: 440, minY: -222, maxY: 150,
+        minX: -330, maxX: 330, minY: -180, maxY: 120,
         muzzle: { x: 156, y: 78 },
         pattern: [0.6, -0.5, 1.0, -0.9, 1.4, 0.8, -1.2, 1.6, 0.7, -1.3, 1.0, 1.5, -0.8, 0.5, -1.1, 0.9]
     };
@@ -755,6 +753,7 @@
         r.engineTimer = 0;
         r.muzzle = 0;
         r.last = null;
+        r.kick = 0;
         const sc = $('#rangeShots'); if (sc) sc.textContent = '0';
         const of = $('#rangeOffset'); if (of) of.textContent = '0 px';
         const ls = $('#rangeLast'); if (ls) ls.textContent = '\u2014';
@@ -792,6 +791,7 @@
         if (r.holes.length > 220) r.holes.shift();
         r.tracers.push({ x: hitX, y: hitY, t: now });
         r.muzzle = 55;
+        r.kick = 1;
         r.shots++;
         const dist = Math.hypot(hitX, hitY);
         r.last = { x: hitX, y: hitY, dist };
@@ -801,7 +801,7 @@
 
     function updateRange(dt, now) {
         const r = state.range;
-        const fireHeld = r.leftHeld && (state.mode === 'leftOnly' || r.rightHeld);
+        const fireHeld = r.leftHeld;
 
         if (fireHeld) {
             if (!r.wasFiring) r.fireTimer = RANGE.shotMs;
@@ -840,6 +840,8 @@
 
         if (r.tracers.length) r.tracers = r.tracers.filter((t) => now - t.t < 90);
         if (r.muzzle > 0) r.muzzle = Math.max(0, r.muzzle - dt);
+        r.kick *= Math.exp(-dt / 55);
+        if (r.kick < 0.002) r.kick = 0;
 
         rangeUiTimer += dt;
         if (rangeUiTimer >= 120) {
@@ -857,151 +859,394 @@
         ctx.setTransform((dpr * w) / 960, 0, 0, (dpr * h) / 540, 0, 0);
         const r = state.range;
 
-        // Wall
-        ctx.fillStyle = '#202024';
-        ctx.fillRect(0, 0, 960, 540);
-        ctx.strokeStyle = '#28282D';
-        ctx.lineWidth = 1.2;
-        for (let x = 0; x <= 960; x += 120) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 432); ctx.stroke(); }
-        for (let y = 0; y <= 432; y += 108) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(960, y); ctx.stroke(); }
-
-        // Floor
-        ctx.fillStyle = '#17171A';
-        ctx.fillRect(0, 432, 960, 108);
-        ctx.strokeStyle = '#2B2B30';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(0, 432); ctx.lineTo(960, 432); ctx.stroke();
-        const tFloor = (432 - 300) / (540 - 300);
-        for (let x = -720; x <= 1680; x += 150) {
+        const lgrad = (x0, y0, x1, y1, stops) => {
+            const g = ctx.createLinearGradient(x0, y0, x1, y1);
+            for (const s of stops) g.addColorStop(s[0], s[1]);
+            return g;
+        };
+        const rr = (x, y, ww, hh, rad) => {
             ctx.beginPath();
-            ctx.moveTo(480 + (x - 480) * tFloor, 432);
-            ctx.lineTo(x, 540);
+            ctx.moveTo(x + rad, y);
+            ctx.lineTo(x + ww - rad, y);
+            ctx.quadraticCurveTo(x + ww, y, x + ww, y + rad);
+            ctx.lineTo(x + ww, y + hh - rad);
+            ctx.quadraticCurveTo(x + ww, y + hh, x + ww - rad, y + hh);
+            ctx.lineTo(x + rad, y + hh);
+            ctx.quadraticCurveTo(x, y + hh, x, y + hh - rad);
+            ctx.lineTo(x, y + rad);
+            ctx.quadraticCurveTo(x, y, x + rad, y);
+            ctx.closePath();
+        };
+
+        /* ---------- 3D room ---------- */
+        ctx.fillStyle = '#121214';
+        ctx.fillRect(0, 0, 960, 540);
+
+        // ceiling
+        ctx.fillStyle = '#19191C';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(960, 0); ctx.lineTo(870, 40); ctx.lineTo(90, 40); ctx.closePath(); ctx.fill();
+
+        // side walls
+        const sideGradL = lgrad(0, 0, 90, 0, [[0, '#141416'], [1, '#1E1E22']]);
+        ctx.fillStyle = sideGradL;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(90, 40); ctx.lineTo(90, 430); ctx.lineTo(0, 540); ctx.closePath(); ctx.fill();
+        const sideGradR = lgrad(960, 0, 870, 0, [[0, '#141416'], [1, '#1E1E22']]);
+        ctx.fillStyle = sideGradR;
+        ctx.beginPath(); ctx.moveTo(960, 0); ctx.lineTo(870, 40); ctx.lineTo(870, 430); ctx.lineTo(960, 540); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#28282D';
+        ctx.lineWidth = 1.4;
+        for (let i = 1; i < 5; i++) {
+            const t = i / 5;
+            ctx.beginPath(); ctx.moveTo(90 * t, 40 * t); ctx.lineTo(90 * t, 540 - 110 * t); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(960 - 90 * t, 40 * t); ctx.lineTo(960 - 90 * t, 540 - 110 * t); ctx.stroke();
+        }
+
+        // back wall
+        ctx.fillStyle = '#25252A';
+        ctx.fillRect(90, 40, 780, 390);
+        ctx.strokeStyle = '#2E2E33';
+        ctx.lineWidth = 1.3;
+        for (let x = 150; x < 870; x += 120) { ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, 430); ctx.stroke(); }
+        for (let y = 105; y < 430; y += 108) { ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(870, y); ctx.stroke(); }
+        const wallShade = lgrad(0, 40, 0, 430, [
+            [0, 'rgba(0,0,0,0.30)'], [0.25, 'rgba(0,0,0,0)'],
+            [0.82, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.34)']
+        ]);
+        ctx.fillStyle = wallShade;
+        ctx.fillRect(90, 40, 780, 390);
+        ctx.strokeStyle = '#19191C';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(90, 40, 780, 390);
+
+        // floor
+        ctx.fillStyle = lgrad(0, 430, 0, 540, [[0, '#1B1B1E'], [1, '#101012']]);
+        ctx.beginPath(); ctx.moveTo(90, 430); ctx.lineTo(870, 430); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        ctx.lineWidth = 1.2;
+        const floorT = (430 - 270) / (540 - 270);
+        for (let i = -7; i <= 7; i++) {
+            const xb = 480 + i * 140;
+            ctx.beginPath();
+            ctx.moveTo(480 + (xb - 480) * floorT, 430);
+            ctx.lineTo(xb, 540);
             ctx.stroke();
         }
-
-        // Target board
-        const boardR = 152;
-        ctx.fillStyle = '#E9E1CF';
-        ctx.beginPath(); ctx.arc(480, 270, boardR, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#A99C86';
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(480, 270, boardR - 2, 0, Math.PI * 2); ctx.stroke();
+        for (const yy of [462, 496, 526]) {
+            const tt = (yy - 430) / 110;
+            ctx.beginPath();
+            ctx.moveTo(90 * (1 - tt), yy);
+            ctx.lineTo(960 - 90 * (1 - tt), yy);
+            ctx.stroke();
+        }
+        ctx.strokeStyle = '#1A1A1D';
         ctx.lineWidth = 2;
-        [120, 90, 60, 30].forEach((rr, i) => {
-            ctx.strokeStyle = i % 2 === 0 ? '#8E8574' : '#A99C86';
-            ctx.beginPath(); ctx.arc(480, 270, rr, 0, Math.PI * 2); ctx.stroke();
-        });
-        ctx.fillStyle = '#C43A31';
-        ctx.beginPath(); ctx.arc(480, 270, 15, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(0, 430); ctx.lineTo(90, 430); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(870, 430); ctx.lineTo(960, 430); ctx.stroke();
 
-        // Bullet holes (the hit pattern stays on the wall)
+        /* ---------- target board ---------- */
+        const bx = 480;
+        const by = 270;
+        const boardR = 138;
+        ctx.fillStyle = 'rgba(0,0,0,0.38)';
+        ctx.beginPath(); ctx.arc(bx + 5, by + 7, boardR + 2, 0, Math.PI * 2); ctx.fill();
+        const boardGrad = ctx.createRadialGradient(bx - 36, by - 42, 12, bx, by, boardR);
+        boardGrad.addColorStop(0, '#F4EDDD');
+        boardGrad.addColorStop(0.65, '#E6DCC8');
+        boardGrad.addColorStop(1, '#CFC4AE');
+        ctx.fillStyle = boardGrad;
+        ctx.beginPath(); ctx.arc(bx, by, boardR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#B3A892';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(bx, by, boardR - 2, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 2;
+        [108, 80, 52, 26].forEach((rad, i) => {
+            ctx.strokeStyle = i % 2 === 0 ? '#8E8574' : '#A99C86';
+            ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.stroke();
+        });
+        ctx.fillStyle = ctx.createRadialGradient(bx - 4, by - 5, 1, bx, by, 14);
+        ctx.fillStyle = '#C43A31';
+        ctx.beginPath(); ctx.arc(bx, by, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#8E2A24';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(bx, by, 14, 0, Math.PI * 2); ctx.stroke();
+
+        /* ---------- bullet holes ---------- */
         for (const hole of r.holes) {
-            const hx = 480 + hole.x;
-            const hy = 270 + hole.y;
-            ctx.fillStyle = '#17171A';
+            const hx = bx + hole.x;
+            const hy = by + hole.y;
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath(); ctx.arc(hx + 0.8, hy + 1.0, 5.6, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1A1A1D';
             ctx.beginPath(); ctx.arc(hx, hy, 4.8, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#050506';
+            ctx.fillStyle = '#070708';
             ctx.beginPath(); ctx.arc(hx, hy, 2.5, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = 'rgba(240,236,229,0.28)';
-            ctx.lineWidth = 0.8;
-            ctx.beginPath(); ctx.arc(hx, hy, 5.6, Math.PI, Math.PI * 1.5); ctx.stroke();
+            ctx.strokeStyle = 'rgba(240,236,229,0.30)';
+            ctx.lineWidth = 0.9;
+            ctx.beginPath(); ctx.arc(hx, hy, 5.7, Math.PI, Math.PI * 1.5); ctx.stroke();
         }
 
-        // Tracers from the muzzle to each hit
-        const mx = 480 + RANGE.muzzle.x + r.aimX * 0.05;
-        const my = 270 + RANGE.muzzle.y + r.aimY * 0.05;
+        /* ---------- weapon transform (sway + recoil kick) ---------- */
+        const a = Math.atan2(RANGE.muzzle.y, RANGE.muzzle.x);
+        const swingX = Math.sin(now / 900) * 2.0 + r.aimX * 0.05;
+        const swingY = Math.cos(now / 1150) * 1.6 + r.aimY * 0.05;
+        const kick = r.kick;
+        const mx = bx + RANGE.muzzle.x + swingX + Math.cos(a) * kick * 12;
+        const my = by + RANGE.muzzle.y + swingY + Math.sin(a) * kick * 12;
+
+        // tracers from the muzzle to each hit
         for (const tr of r.tracers) {
             const life = clamp(1 - (now - tr.t) / 90, 0, 1);
-            ctx.strokeStyle = 'rgba(243,227,179,' + (life * 0.9).toFixed(2) + ')';
-            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = 'rgba(243,227,179,' + (life * 0.85).toFixed(2) + ')';
+            ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.moveTo(mx, my);
-            ctx.lineTo(480 + tr.x, 270 + tr.y);
+            ctx.lineTo(bx + tr.x, by + tr.y);
             ctx.stroke();
         }
 
-        // First person rifle
+        /* ---------- first person rifle + hands ---------- */
         ctx.save();
         ctx.translate(mx, my);
-        ctx.rotate(Math.atan2(RANGE.muzzle.y, RANGE.muzzle.x));
-        const part = (fill, x, y, pw, ph) => {
-            ctx.fillStyle = fill;
-            ctx.fillRect(x, y, pw, ph);
-            ctx.strokeStyle = '#141417';
-            ctx.lineWidth = 1.4;
-            ctx.strokeRect(x, y, pw, ph);
-        };
-        part('#26262B', 0, -4, 74, 8);
-        ctx.fillStyle = '#3D3D45';
-        ctx.fillRect(0, -4, 74, 1.6);
-        part('#2D2D33', 70, -13, 94, 26);
-        ctx.strokeStyle = '#1B1B1F';
-        ctx.lineWidth = 2;
-        for (let x = 80; x < 158; x += 11) {
+        ctx.rotate(a + kick * 0.035);
+        ctx.translate(kick * 10, 0);
+
+        const partStroke = '#101012';
+        const ink = (lw) => { ctx.strokeStyle = partStroke; ctx.lineWidth = lw || 1.4; ctx.stroke(); };
+
+        // stock and buffer tube
+        ctx.fillStyle = lgrad(430, -26, 430, 30, [[0, '#34343C'], [0.3, '#24242A'], [1, '#131316']]);
+        rr(430, -24, 175, 48, 10); ctx.fill(); ink(1.6);
+        ctx.fillStyle = lgrad(430, -26, 430, -14, [[0, 'rgba(255,255,255,0.16)'], [1, 'rgba(255,255,255,0)']]);
+        rr(438, -23, 120, 10, 5); ctx.fill();
+        ctx.fillStyle = lgrad(330, -12, 330, 10, [[0, '#3D3D46'], [0.5, '#28282E'], [1, '#141417']]);
+        rr(326, -12, 112, 22, 4); ctx.fill(); ink(1.4);
+
+        // grip and trigger guard
+        ctx.fillStyle = lgrad(300, 24, 352, 92, [[0, '#34343B'], [0.55, '#232329'], [1, '#121215']]);
+        ctx.beginPath();
+        ctx.moveTo(298, 22); ctx.lineTo(342, 22); ctx.lineTo(362, 86); ctx.lineTo(326, 96);
+        ctx.closePath(); ctx.fill(); ink(1.5);
+        ctx.strokeStyle = '#19191D';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(288, 26); ctx.quadraticCurveTo(292, 62, 338, 58); ctx.stroke();
+        ctx.fillStyle = '#2E2E35';
+        ctx.beginPath(); ctx.moveTo(304, 28); ctx.quadraticCurveTo(302, 44, 312, 50); ctx.lineTo(318, 46); ctx.quadraticCurveTo(312, 38, 314, 28); ctx.closePath(); ctx.fill();
+
+        // magazine
+        ctx.fillStyle = lgrad(236, 26, 310, 116, [[0, '#40404A'], [0.4, '#2C2C33'], [1, '#141417']]);
+        ctx.beginPath();
+        ctx.moveTo(230, 22);
+        ctx.lineTo(286, 22);
+        ctx.bezierCurveTo(294, 52, 304, 80, 316, 108);
+        ctx.lineTo(276, 120);
+        ctx.bezierCurveTo(264, 90, 248, 56, 230, 22);
+        ctx.closePath(); ctx.fill(); ink(1.6);
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 1.6;
+        for (const off of [0.34, 0.62, 0.88]) {
             ctx.beginPath();
-            ctx.moveTo(x, -12);
-            ctx.lineTo(x, 12);
+            ctx.moveTo(236 + off * 50, 26 + off * 40);
+            ctx.quadraticCurveTo(252 + off * 36, 34 + off * 62, 280 + off * 24, 44 + off * 66);
             ctx.stroke();
         }
-        part('#2A2A30', 64, -18, 9, 12);
-        part('#28282D', 162, -16, 112, 36);
-        part('#34343B', 168, -20, 98, 5);
-        ctx.fillStyle = '#32323A';
-        ctx.strokeStyle = '#141417';
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(274, 26); ctx.bezierCurveTo(286, 56, 296, 84, 306, 104); ctx.stroke();
+
+        // receiver
+        ctx.fillStyle = lgrad(0, -24, 0, 28, [[0, '#4C4C56'], [0.16, '#3B3B43'], [0.52, '#2A2A31'], [1, '#16161A']]);
+        rr(204, -20, 128, 46, 5); ctx.fill(); ink(1.8);
+        // receiver top bevel highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        rr(210, -19, 114, 7, 3); ctx.fill();
+        // ejection port
+        ctx.fillStyle = '#0D0D10';
+        rr(246, -12, 42, 11, 3); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        rr(248, -12, 38, 2, 1); ctx.fill();
+        // brass deflector
+        ctx.fillStyle = '#34343C';
+        ctx.beginPath(); ctx.moveTo(290, -14); ctx.lineTo(300, -10); ctx.lineTo(298, 2); ctx.lineTo(290, -2); ctx.closePath(); ctx.fill();
+        // charging handle
+        ctx.fillStyle = lgrad(0, -22, 0, -8, [[0, '#4A4A54'], [1, '#1D1D21']]);
+        rr(322, -22, 16, 12, 3); ctx.fill(); ink(1.4);
+        // pins and bolt catch
+        ctx.fillStyle = '#151518';
+        for (const pin of [[224, 10], [236, 12], [306, 8]]) {
+            ctx.beginPath(); ctx.arc(pin[0], pin[1], 2.6, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 0.8;
+            ctx.beginPath(); ctx.arc(pin[0], pin[1], 2.6, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = '#34343C';
+        rr(242, 4, 14, 14, 2); ctx.fill(); ink(1.2);
+        // selector lever
+        ctx.fillStyle = '#3F3F48';
+        rr(268, 2, 22, 6, 3); ctx.fill(); ink(1);
+
+        // holographic sight on top rail
+        ctx.fillStyle = lgrad(0, -34, 0, -26, [[0, '#3C3C45'], [1, '#19191D']]);
+        rr(242, -34, 66, 10, 3); ctx.fill(); ink(1.4);
+        ctx.fillStyle = lgrad(0, -70, 0, -34, [[0, '#3F3F48'], [0.5, '#26262C'], [1, '#16161A']]);
+        rr(244, -70, 62, 38, 5); ctx.fill(); ink(1.6);
+        // sight hood arms
+        ctx.fillStyle = '#212127';
+        rr(249, -65, 7, 28, 3); ctx.fill();
+        rr(294, -65, 7, 28, 3); ctx.fill();
+        // glass
+        ctx.fillStyle = lgrad(252, -66, 292, -36, [[0, 'rgba(110,160,235,0.24)'], [0.5, 'rgba(190,215,250,0.08)'], [1, 'rgba(40,70,130,0.20)']]);
+        rr(256, -65, 38, 28, 3); ctx.fill();
+        ctx.strokeStyle = 'rgba(190,215,250,0.20)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(262, -63); ctx.lineTo(270, -40); ctx.stroke();
+        // reticle dot
+        ctx.fillStyle = 'rgba(255,80,70,0.95)';
+        ctx.beginPath(); ctx.arc(275, -51, 2.1, 0, Math.PI * 2); ctx.fill();
+
+        // handguard
+        ctx.fillStyle = lgrad(0, -18, 0, 18, [[0, '#45454F'], [0.28, '#32323A'], [0.62, '#25252B'], [1, '#151518']]);
+        rr(102, -17, 106, 34, 5); ctx.fill(); ink(1.8);
+        // top rail (handguard)
+        ctx.fillStyle = '#222228';
+        ctx.fillRect(106, -22, 100, 6);
+        ctx.fillStyle = '#3E3E47';
+        for (let x = 108; x < 202; x += 8) ctx.fillRect(x, -25, 4, 4);
+        ctx.strokeStyle = '#101012';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(106, -22, 100, 6);
+        // vents
+        ctx.fillStyle = '#111114';
+        for (let i = 0; i < 5; i++) {
+            rr(116 + i * 17, 1, 11, 8, 3); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.10)';
         ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(108, -14); ctx.lineTo(202, -14); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(108, 12); ctx.lineTo(198, 12); ctx.stroke();
+
+        // gas block and front sight
+        ctx.fillStyle = lgrad(0, -20, 0, -2, [[0, '#42424B'], [1, '#1C1C20']]);
+        rr(86, -22, 20, 16, 3); ctx.fill(); ink(1.4);
+        ctx.fillStyle = '#34343C';
+        ctx.beginPath(); ctx.moveTo(92, -22); ctx.lineTo(96, -30); ctx.lineTo(100, -22); ctx.closePath(); ctx.fill();
+
+        // barrel and muzzle brake
+        ctx.fillStyle = lgrad(0, -6, 0, 6, [[0, '#4F4F59'], [0.35, '#33333A'], [1, '#151518']]);
+        ctx.fillRect(0, -6, 106, 12);
+        ctx.strokeStyle = '#101012';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(0, -6, 106, 12);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(24, -5, 62, 1.6);
+        ctx.fillStyle = lgrad(0, -8, 0, 8, [[0, '#4A4A54'], [0.4, '#2A2A30'], [1, '#121215']]);
+        rr(0, -8, 24, 16, 3); ctx.fill(); ink(1.4);
+        ctx.fillStyle = '#0B0B0D';
+        for (const sx of [5, 11, 17]) ctx.fillRect(sx, -4, 3, 8);
+
+        // left support hand
+        ctx.fillStyle = lgrad(96, 6, 220, 96, [[0, '#3F3F3E'], [0.55, '#2B2B2A'], [1, '#171716']]);
         ctx.beginPath();
-        ctx.moveTo(176, 20); ctx.lineTo(224, 20); ctx.lineTo(240, 86); ctx.lineTo(198, 92);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#2B2B31';
+        ctx.moveTo(104, 20);
+        ctx.quadraticCurveTo(150, 8, 206, 14);
+        ctx.quadraticCurveTo(228, 40, 220, 70);
+        ctx.quadraticCurveTo(168, 88, 112, 64);
+        ctx.quadraticCurveTo(92, 44, 104, 20);
+        ctx.closePath(); ctx.fill(); ink(1.8);
+        // sleeve
+        ctx.fillStyle = lgrad(140, 70, 150, 250, [[0, '#3A3A36'], [0.5, '#2A2A27'], [1, '#171715']]);
         ctx.beginPath();
-        ctx.moveTo(244, 20); ctx.lineTo(278, 20); ctx.lineTo(300, 80); ctx.lineTo(268, 86);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        part('#25252A', 278, -12, 150, 30);
+        ctx.moveTo(110, 58);
+        ctx.lineTo(222, 68);
+        ctx.lineTo(272, 240);
+        ctx.lineTo(52, 262);
+        ctx.closePath(); ctx.fill(); ink(1.8);
+        ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(110, 96); ctx.quadraticCurveTo(160, 118, 226, 100); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(96, 130); ctx.quadraticCurveTo(156, 152, 240, 132); ctx.stroke();
+        // fingers over the handguard
+        ctx.fillStyle = lgrad(0, -22, 0, 8, [[0, '#4C4C4A'], [0.5, '#353533'], [1, '#1E1E1D']]);
+        for (let i = 0; i < 4; i++) {
+            const fx = 118 + i * 21;
+            rr(fx, -21 + i * 1.5, 15, 30, 6); ctx.fill(); ink(1.5);
+            ctx.fillStyle = 'rgba(255,255,255,0.07)';
+            rr(fx + 3, -18 + i * 1.5, 9, 8, 3); ctx.fill();
+            ctx.fillStyle = lgrad(0, -22, 0, 8, [[0, '#4C4C4A'], [0.5, '#353533'], [1, '#1E1E1D']]);
+        }
+        // thumb over the side
+        ctx.fillStyle = lgrad(190, -6, 220, 24, [[0, '#454543'], [1, '#232322']]);
+        rr(192, -8, 32, 14, 6); ctx.fill(); ink(1.5);
+
+        // right hand on the grip
+        ctx.fillStyle = lgrad(300, 30, 400, 130, [[0, '#3E3E3C'], [0.6, '#2A2A29'], [1, '#161615']]);
+        ctx.beginPath();
+        ctx.moveTo(306, 32);
+        ctx.quadraticCurveTo(352, 26, 386, 44);
+        ctx.quadraticCurveTo(412, 80, 388, 112);
+        ctx.quadraticCurveTo(352, 132, 326, 108);
+        ctx.quadraticCurveTo(302, 76, 306, 32);
+        ctx.closePath(); ctx.fill(); ink(1.8);
+        // right sleeve
+        ctx.fillStyle = lgrad(360, 100, 380, 280, [[0, '#383834'], [0.5, '#282825'], [1, '#151514']]);
+        ctx.beginPath();
+        ctx.moveTo(322, 106);
+        ctx.lineTo(390, 110);
+        ctx.lineTo(500, 292);
+        ctx.lineTo(286, 300);
+        ctx.closePath(); ctx.fill(); ink(1.8);
+        ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(330, 150); ctx.quadraticCurveTo(390, 162, 446, 146); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(314, 192); ctx.quadraticCurveTo(384, 206, 462, 186); ctx.stroke();
+        // fingers around the grip
+        ctx.fillStyle = lgrad(0, 36, 0, 100, [[0, '#4A4A48'], [0.5, '#333331'], [1, '#1D1D1C']]);
+        for (let i = 0; i < 3; i++) {
+            const fy = 44 + i * 20;
+            rr(312 + i * 4, fy, 44, 15, 6); ctx.fill(); ink(1.4);
+            ctx.fillStyle = 'rgba(255,255,255,0.06)';
+            rr(317 + i * 4, fy + 3, 30, 5, 2); ctx.fill();
+            ctx.fillStyle = lgrad(0, 36, 0, 100, [[0, '#4A4A48'], [0.5, '#333331'], [1, '#1D1D1C']]);
+        }
+        // thumb
+        ctx.fillStyle = lgrad(298, 34, 330, 68, [[0, '#444442'], [1, '#222221']]);
+        rr(296, 36, 28, 15, 6); ctx.fill(); ink(1.4);
+
+        // muzzle flash
         if (r.muzzle > 0) {
-            const a = clamp(r.muzzle / 55, 0, 1);
-            ctx.fillStyle = 'rgba(250,204,21,' + (0.9 * a).toFixed(2) + ')';
+            const fa = clamp(r.muzzle / 55, 0, 1);
+            ctx.fillStyle = 'rgba(250,204,21,' + (0.85 * fa).toFixed(2) + ')';
             ctx.beginPath();
-            ctx.moveTo(2, -9); ctx.lineTo(-34, -2); ctx.lineTo(-14, 0); ctx.lineTo(-38, 6); ctx.lineTo(2, 9); ctx.lineTo(10, 0);
+            ctx.moveTo(1, -11); ctx.lineTo(-48, -4); ctx.lineTo(-22, 0); ctx.lineTo(-54, 8); ctx.lineTo(1, 11); ctx.lineTo(11, 0);
+            ctx.closePath(); ctx.fill();
+            ctx.fillStyle = 'rgba(255,247,214,' + (0.95 * fa).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.moveTo(1, -5); ctx.lineTo(-26, -1); ctx.lineTo(-12, 0); ctx.lineTo(-28, 4); ctx.lineTo(1, 5); ctx.lineTo(6, 0);
             ctx.closePath(); ctx.fill();
         }
         ctx.restore();
 
-        // FOV ring around the screen center
+        /* ---------- tiny aim crosshair ---------- */
+        const ax = bx + r.aimX;
+        const ay = by + r.aimY;
         const ch = state.crosshair;
-        if (ch.fov) {
-            const fr = Math.min((ch.fovSize / 1080) * 960 * 1.7, 960 * 0.46);
-            ctx.globalAlpha = 0.7;
-            ctx.strokeStyle = 'rgba(240,236,229,0.55)';
-            ctx.lineWidth = 1.4;
+        const xcol = COLORS[ch.color] || COLORS.red;
+        const tiny = (stroke, lw, arm, gap) => {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'butt';
             ctx.beginPath();
-            ctx.arc(480, 270, fr, 0, Math.PI * 2);
+            ctx.moveTo(ax - gap - arm, ay); ctx.lineTo(ax - gap, ay);
+            ctx.moveTo(ax + gap, ay); ctx.lineTo(ax + gap + arm, ay);
+            ctx.moveTo(ax, ay - gap - arm); ctx.lineTo(ax, ay - gap);
+            ctx.moveTo(ax, ay + gap); ctx.lineTo(ax, ay + gap + arm);
             ctx.stroke();
-            ctx.globalAlpha = 1;
-        }
-
-        // Crosshair follows the aim point
-        const adsNow = state.ads || r.rightHeld;
-        if (ch.enabled && !(ch.hideOnAds && adsNow)) {
-            ctx.globalAlpha = clamp(ch.opacity / 100, 0.1, 1);
-            drawCrosshair(ctx, 480 + r.aimX, 270 + r.aimY, 3, ch);
-            ctx.globalAlpha = 1;
-        }
-
-        // Stats overlay
-        if (state.stats.enabled) {
-            const st = state.stats;
-            const size = Math.max(18, st.size * 2.2);
-            const col = COLORS[st.color] || COLORS.red;
-            ctx.globalAlpha = 0.92;
-            ctx.fillStyle = col;
-            ctx.font = '600 ' + size + 'px Inter, sans-serif';
-            ctx.textBaseline = 'top';
-            const x = (st.x / 100) * 960;
-            const y = (st.y / 100) * 540;
-            const eff = state.vertical * (state.calib.enabled ? state.calib.global : 1);
-            ctx.fillText('PULL  V ' + eff.toFixed(2) + '  H ' + state.horizontal.toFixed(2), x, y);
-            ctx.fillText('DELAY ' + Math.round(state.delay) + ' ms  ENGINE ' + (state.engine ? 'ON' : 'OFF'), x, y + size * 1.35);
-            ctx.globalAlpha = 1;
+        };
+        if (ch.enabled && !(ch.hideOnAds && r.rightHeld)) {
+            tiny('rgba(0,0,0,0.85)', 3.2, 6.5, 2.6);
+            tiny(xcol, 1.3, 6.5, 2.6);
+            ctx.fillStyle = 'rgba(0,0,0,0.85)';
+            ctx.beginPath(); ctx.arc(ax, ay, 2.0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = xcol;
+            ctx.beginPath(); ctx.arc(ax, ay, 1.1, 0, Math.PI * 2); ctx.fill();
         }
     }
 
