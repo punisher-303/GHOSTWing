@@ -419,3 +419,11 @@ FodyWeavers.xsd
 
 GHOSTWing/Secrets.cs
 
+# Secrets and local files
+.env.*
+*.key
+*.pem
+secrets.json
+appsettings*.json
+release_notes.md
+

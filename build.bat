@@ -2,7 +2,7 @@
 echo ========================================
 echo GHOSTWing - Automated Build System
 echo ========================================
-echo Version: 1.1.0
+echo Version: 1.2.0
 echo Target: Single-File Executable (win-x64)
 echo.
 

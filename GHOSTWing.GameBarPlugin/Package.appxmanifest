@@ -9,7 +9,7 @@
   <Identity
     Name="GHOSTWingOverlay"
     Publisher="CN=anand"
-    Version="1.1.0.0" />
+    Version="1.2.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="a8d3b5b6-7c3e-4b72-8e79-58b688c22d7c" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

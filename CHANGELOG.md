@@ -4,6 +4,32 @@ All notable changes to the **GHOSTWing** project will be documented in this file
 
 ---
 
+## [1.2.0] - 2026-12-23 (Website & Firing Range Update)
+
+### ✨ Added
+
+- **New website**: A theme-matched site with light and dark modes, matte grain, feature cards and icons. It shows the version, download button and changelog from the latest GitHub release.
+- **Interactive app preview**: Use the five app pages in the browser. Sliders, switches, presets, toasts and the crosshair overlay preview all work.
+- **Live M416 firing range test**: First-person view of an M416 in a 3D room. Move the mouse to aim and hold Left Mouse to fire. Engine ON pulls the aim back to the center with your vertical pull, horizontal pull and cycle delay. Engine OFF shows the raw recoil and bullet hit pattern.
+- **Release notes from the changelog**: The build workflow reads only the section of `CHANGELOG.md` for the version and uses it as the release description.
+- **Version tag from the project file**: The tag and the release title are only the version number with a `v` prefix, for example `v1.2.0`. The app update check uses the same version.
+
+### Changed
+
+- New version 1.2.0 in the app, project file, build script, version file and Game Bar package.
+- **Website deploy workflow**: Pushes to `main` that change `ghpage/` now publish the site to the `gh-pages` branch.
+- **Range controls**: Left Click fires. No mode text or stats text covers the range. The aim point uses a small thin crosshair.
+- **Range gun view**: A shaded first-person rifle with hands, a holographic sight and recoil kick replaces the flat 2D gun.
+- **Security**: The IPC pipe now allows read access only for the current user and the Game Bar plugin. The update check only accepts a release link on this project's GitHub page. No keys or passwords are stored in the app.
+
+### 🛠️ Fixed
+
+- **Website range bug**: A missing value in the recoil path is fixed.
+- **Range goal ring and crosshair**: The big overlay crosshair no longer covers the range target.
+- **Secrets ignore list**: `.gitignore` now also blocks `.env.*`, `*.key`, `*.pem` and `secrets.json` files.
+
+---
+
 ## [1.1.0] - 2026-12-21 (Clean UI Update)
 
 ### ✨ Added

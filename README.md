@@ -9,7 +9,7 @@
   <img src="Screenshots2.png" alt="GHOSTWing UI 2" width="400">
 </p>
 
-**GHOSTWing** is a low-latency anti-recoil utility for Windows. It uses sub-pixel movement control to counter weapon recoil in games. Version 1.1.0 has a clean light professional UI.
+**GHOSTWing** is a low-latency anti-recoil utility for Windows. It uses sub-pixel movement control to counter weapon recoil in games. Version 1.2.0 has a clean light professional UI and a live firing range test on the website.
 
 ## 🎮 Supported Games
 

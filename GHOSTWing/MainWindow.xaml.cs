@@ -29,7 +29,7 @@ namespace GHOSTWing
         private const uint MOUSEEVENTF_MOVE = 0x0001;
         const int VK_LBUTTON = 0x01;
         const int VK_RBUTTON = 0x02;
-        public const string AppVersion = "1.1.0";
+        public const string AppVersion = "1.2.0";
         const string UpdateJsonUrl = "https://raw.githubusercontent.com/punisher-303/GHOSTWing/refs/heads/main/version.json";
         private string downloadUrl = "https://github.com/punisher-303/GHOSTWing/releases";
 
@@ -626,13 +626,15 @@ namespace GHOSTWing
 
                 using (var client = new System.Net.Http.HttpClient())
                 {
+                    client.Timeout = TimeSpan.FromSeconds(10);
                     client.DefaultRequestHeaders.Add("User-Agent", "GHOSTWing-App");
                     string json = await client.GetStringAsync(UpdateJsonUrl);
 
                     using (JsonDocument doc = JsonDocument.Parse(json))
                     {
                         string latestVersion = doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() ?? AppVersion : AppVersion;
-                        downloadUrl = doc.RootElement.TryGetProperty("download_url", out var d) ? d.GetString() ?? downloadUrl : downloadUrl;
+                        string remoteDownload = doc.RootElement.TryGetProperty("download_url", out var d) ? d.GetString() ?? "" : "";
+                        if (IsAllowedDownloadUrl(remoteDownload)) downloadUrl = remoteDownload;
 
                         string footerText = doc.RootElement.TryGetProperty("footer_text", out var f) ? f.GetString() ?? "" : "";
                         string footerColor = doc.RootElement.TryGetProperty("footer_color", out var fc) ? fc.GetString() ?? "" : "";
@@ -692,15 +694,21 @@ namespace GHOSTWing
             }
         }
 
+        private static bool IsAllowedDownloadUrl(string url)
+        {
+            return !string.IsNullOrEmpty(url)
+                && url.StartsWith("https://github.com/punisher-303/GHOSTWing/", StringComparison.OrdinalIgnoreCase);
+        }
+
         private bool IsNewerVersion(string latest, string current)
         {
-            try
+            Version? vLatest;
+            Version? vCurrent;
+            if (!Version.TryParse(latest, out vLatest) || !Version.TryParse(current, out vCurrent))
             {
-                Version vLatest = new Version(latest);
-                Version vCurrent = new Version(current);
-                return vLatest > vCurrent;
+                return false;
             }
-            catch { return false; }
+            return vLatest > vCurrent;
         }
 
         private void OpenDownloadLink()
@@ -1990,8 +1998,12 @@ namespace GHOSTWing
                         if (_ipcServer == null)
                         {
                             var pipeSecurity = new System.IO.Pipes.PipeSecurity();
-                            pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.WorldSid, null), System.IO.Pipes.PipeAccessRights.ReadWrite, System.Security.AccessControl.AccessControlType.Allow));
-                            pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(new System.Security.Principal.SecurityIdentifier("S-1-15-2-1"), System.IO.Pipes.PipeAccessRights.ReadWrite, System.Security.AccessControl.AccessControlType.Allow));
+                            var currentUser = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+                            if (currentUser != null)
+                            {
+                                pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(currentUser, System.IO.Pipes.PipeAccessRights.Read, System.Security.AccessControl.AccessControlType.Allow));
+                            }
+                            pipeSecurity.AddAccessRule(new System.IO.Pipes.PipeAccessRule(new System.Security.Principal.SecurityIdentifier("S-1-15-2-1"), System.IO.Pipes.PipeAccessRights.Read, System.Security.AccessControl.AccessControlType.Allow));
 
                             _ipcServer = System.IO.Pipes.NamedPipeServerStreamAcl.Create("GHOSTWingOverlayPipe", PipeDirection.Out, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous, 4096, 4096, pipeSecurity);
                         }

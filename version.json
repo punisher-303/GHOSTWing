@@ -1,7 +1,7 @@
 {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "download_url": "https://github.com/punisher-303/GHOSTWing/releases/latest",
-    "changelog": "V1.1.0: CLEAN UI - New light professional design with top navigation, clean pages, standard controls, FOV circle, preset export and bug fixes.",
+    "changelog": "V1.2.0: WEBSITE & FIRING RANGE - New theme-matched website, interactive app preview, live first-person M416 firing range test, release notes from the changelog and security hardening.",
     "footer_text": "Make Your Games Borderless Window Otherwise App may not work. Do not run any app in Full Screen background, including GHOSTWing.",
     "footer_color": "gray"
 }

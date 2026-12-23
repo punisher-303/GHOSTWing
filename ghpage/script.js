@@ -119,7 +119,7 @@
             const res = await fetch(API_LATEST, { headers: { Accept: 'application/vnd.github+json' } });
             if (!res.ok) throw new Error('GitHub API ' + res.status);
             const rel = await res.json();
-            const tag = rel.tag_name || 'v1.1.0';
+            const tag = rel.tag_name || 'v1.2.0';
             setVersion(tag);
 
             const assets = Array.isArray(rel.assets) ? rel.assets : [];
